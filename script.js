@@ -22,7 +22,7 @@
    NUNCA pongas aquí la clave secreta (sb_secret_... o "service_role"). */
 const SUPABASE_URL="https://pwqiamalfnxayzdafujk.supabase.co";
 const SUPABASE_ANON_KEY="sb_publishable_w6hgxO6LkFiNZ7tndLHfzw_ZPvrTROY";
-const APP_VERSION="7.0.0";
+const APP_VERSION="8.0.0";
 
 /* ---------- 2. Utilidades generales ---------- */
 const MESES_UI=["Enero","Febrero","Marzo","Abril","Mayo","Junio","Julio","Agosto","Setiembre","Octubre","Noviembre","Diciembre"];
@@ -85,7 +85,7 @@ const empDeFila=r=>{const lv=r.jornada_lv==null?null:+r.jornada_lv,sab=r.jornada
 const filaDeEmp=e=>({ruc:e.ruc,nombre:e.nombre,alias:e.alias||"",jornada_lv:e.lv,jornada_sab:e.sab,base31:!!e.base31,regla_bruto_vac:!!e.reglaBrutoVac,activa:e.activa!==false,...(DB.v2?{color:esColor(e.color)?e.color.toLowerCase():null}:{})});
 
 /* Datos en memoria compartidos por todas las secciones */
-const DB={empresas:[],exportaciones:[],codigos:[],sugerencias:[],notas:[],validaciones:new Map(),user:null,v2:false,v3:false,v4:false,v5:false};
+const DB={empresas:[],exportaciones:[],codigos:[],sugerencias:[],notas:[],validaciones:new Map(),user:null,v2:false,v3:false,v4:false,v5:false,v6:false,admin:false};
 let ENGINE=null;
 
 /* ---------- 4. Guardado automático ----------
@@ -160,7 +160,7 @@ async function registrarExportacion(r){
   const {data,error}=await sb.from("exportaciones").upsert(fila,{onConflict:"ruc,periodo"}).select().single();
   if(error){aviso("ZIP descargado, pero no se pudo registrar en el historial: "+mensajeError(error));return}
   const i=DB.exportaciones.findIndex(x=>x.id===data.id);if(i>=0)DB.exportaciones[i]=data;else DB.exportaciones.push(data);
-  aviso("ZIP descargado y registrado en el historial");renderPanel();renderHistorial();
+  aviso("ZIP descargado y registrado en el historial");renderPanel();renderHistorial();renderCtx();
 }
 
 /* ---------- 5. Motor del exportador PLAME ----------
@@ -1291,8 +1291,11 @@ return {
       rhTotal:rh.length,rhDeclarados:ok.length,rhSinNumero:ok.filter(x=>!x.numero).length,
       rhSinRetencion:ok.filter(x=>num(x.monto)>1500&&x.ret==="0").map(x=>`${x.ap} ${x.am} ${x.no}`.trim()),
       ceses:C.workers.filter(w=>w.r.baja&&w.r.baja.m===S.month&&w.r.baja.y===S.year).map(w=>`${w.r.nombre} (${dstr(w.r.baja)})`),
-      ingresos:C.workers.filter(w=>w.r.alta&&w.r.alta.m===S.month&&w.r.alta.y===S.year).map(w=>`${w.r.nombre} (${dstr(w.r.alta)})`)};
+      ingresos:C.workers.filter(w=>w.r.alta&&w.r.alta.m===S.month&&w.r.alta.y===S.year).map(w=>`${w.r.nombre} (${dstr(w.r.alta)})`),
+      trab:C.workers.map(w=>({nombre:w.r.nombre,sueldo:+w.r.sueldo||0,cc:!!w.cc,jornadaProm:+((S.settings.jornada||{}).prom)||8,asig:r2(w.lines.filter(l=>l.code==="0201").reduce((t,l)=>t+l.a,0)),diasTrab:w.diasTrab,diasPer:w.diasPer}))};
   },
+  /* Lo que tiene cargado el exportador (para la barra común de empresa y periodo) */
+  estado(){return {ruc:S.ruc,cargado:!!S.sheets.length,periodo:S.sheets.length?periodKey():null}},
   /* Empresa y periodo de un Excel (para la validación SUNAT) */
   detectar(wb,fname){return {empresa:detectCompany(wb,fname),periodo:findPeriod(wb,fname)}},
   normalizar:norm,
@@ -1345,7 +1348,7 @@ function renderPanel(){
     <td class="num">${x?money(x.renta_quinta):"—"}</td>
     <td><div class="row" style="gap:8px;flex-wrap:nowrap"><button class="linkbtn" data-abrir="${e.ruc}">Abrir</button>${x&&x.estado!=="declarado"?`<button class="linkbtn" data-declarar="${x.id}">Marcar declarado</button>`:""}</div></td>
   </tr>`}).join(""):`<tr class="empty-row"><td colspan="6">No hay empresas en este filtro.</td></tr>`;
-  renderGrafico(per);
+  renderGrafico(per);renderVencimientos();
   const tot=DB.empresas.length;
   const fila=(t,v)=>`<div class="srow"><span>${t}</span><b>${v}</b></div>`;
   q("#dashCartera").innerHTML=fila("Empresas registradas",tot)+fila("Activas",act.length)+fila("Inactivas",tot-act.length)
@@ -1384,7 +1387,7 @@ async function marcarDeclarado(id){
   const {data,error}=await sb.from("exportaciones").update({estado:"declarado"}).eq("id",id).select().single();
   if(error){aviso(mensajeError(error));return}
   const i=DB.exportaciones.findIndex(x=>x.id===id);if(i>=0)DB.exportaciones[i]=data;
-  aviso(`${data.empresa}: ${perLabel(data.periodo)} marcado como declarado`);renderPanel();renderHistorial();
+  aviso(`${data.empresa}: ${perLabel(data.periodo)} marcado como declarado`);renderPanel();renderHistorial();renderCtx();
 }
 
 /* ---------- 7. Empresas ---------- */
@@ -1399,8 +1402,9 @@ function renderEmpresas(){
     return !t||e.nombre.toUpperCase().includes(t)||e.ruc.includes(t)||e.alias.toUpperCase().includes(t);
   }).sort((a,b)=>a.nombre.localeCompare(b.nombre));
   q("#empConteo").textContent=`${lista.length} de ${DB.empresas.length} empresa(s)`;
+  {const th=q("#empVenceTh");if(th&&CTX.periodo)th.textContent=`Vence ${MES_CORTO[+CTX.periodo.slice(4)-1]}`;}
   q("#empTabla").innerHTML=lista.length?lista.map(e=>{const c=colorDe(e),n=codigosDe(e.ruc).length;return `<tr class="emp-row" style="--c:${c}">
-    <td class="mono">${e.ruc}${rucValido(e.ruc)?"":' <span class="chip warn" title="El dígito verificador no coincide">verificar</span>'}</td>
+    <td class="mono">${e.ruc}${rucValido(e.ruc)?"":' <span class="chip warn" title="El dígito verificador no coincide">verificar</span>'}</td>${celdasVence(e)}
     <td class="wrap" style="min-width:200px"><div class="emp-cell">${punto(c,"Color "+c.toUpperCase())}<div><b>${escH(e.nombre)}</b>${e.nueva?' <span class="chip warn">completar datos</span>':""}</div></div></td>
     <td class="wrap">${e.alias?e.alias.split("|").filter(Boolean).map(a=>`<span class="chip muted">${escH(a)}</span>`).join(""):"—"}</td>
     <td class="num">${e.lv==null?"—":e.lv}</td>
@@ -1409,7 +1413,7 @@ function renderEmpresas(){
     <td class="num"><button class="linkbtn" data-ver-codigos="${e.ruc}" title="Ver o agregar códigos PDT PLAME de esta empresa">${n||"+"}</button></td>
     <td>${e.activa?'<span class="chip ok">Activa</span>':'<span class="chip muted">Inactiva</span>'}</td>
     <td><div class="row" style="gap:10px;flex-wrap:nowrap"><button class="linkbtn" data-emp-edit="${e.ruc}">Editar</button><button class="linkbtn bad" data-emp-del="${e.ruc}">Eliminar</button></div></td>
-  </tr>`}).join(""):`<tr class="empty-row"><td colspan="9">${DB.empresas.length?"Ninguna empresa coincide con la búsqueda.":"Aún no hay empresas. Usa «+ Nueva empresa»."}</td></tr>`;
+  </tr>`}).join(""):`<tr class="empty-row"><td colspan="11">${DB.empresas.length?"Ninguna empresa coincide con la búsqueda.":"Aún no hay empresas. Usa «+ Nueva empresa»."}</td></tr>`;
 }
 let empEditando=null,empConfirmarRuc=false;
 function colorLibre(){const usados=new Set(DB.empresas.map(e=>colorDe(e)));return PALETA.find(c=>!usados.has(c))||PALETA[DB.empresas.length%PALETA.length]}
@@ -1859,8 +1863,9 @@ function cargarLibroValidacion(wb,archivo,emp,per){
   if(VAL.tab!=="txt")VAL.tab=res.ventas.length?"ventas":"compras";
   const nv=VAL.libros.ventas.length,nc=VAL.libros.compras.length;
   const av=q("#cpeAviso");if(av){av.hidden=false;av.innerHTML=`Comprobantes listos para validar: <b>${nv}</b> de venta y <b>${nc}</b> de compra. <button class="linkbtn" data-go="sunat">Ir a «Validación SUNAT» →</button>`}
-  cargarResultadosGuardados().then(()=>{renderSunat();renderNotas()});
+  cargarResultadosGuardados().then(()=>{renderSunat();renderNotas();if(VAL.libros.ventas.length&&contarSunat("ventas").valido)marcarVentasValidadas()});
   renderSunat();renderNotas();
+  if(VAL.ruc&&DB.empresas.some(e=>e.ruc===VAL.ruc)){ctxDesde({ruc:VAL.ruc,periodo:VAL.periodo},"archivo");marcarPaso(VAL.ruc,VAL.periodo,1,"listo",`Registros ${archivo}`)}
   return n;
 }
 async function cargarArchivoSunat(files){
@@ -1938,7 +1943,7 @@ async function validarComprobantes(todos){
     }
     {const cc=contarSunat(VAL.tab);aviso(VAL.cancelar?`Validación detenida: ${hechos} de ${unicos.length} consultados.`:`Validación terminada: ${hechos} comprobante(s) consultados${errores?`, ${errores} con error (puedes reintentarlos)`:""}.${cc.observado+cc.error+cc.no_validable?" Revisa el recuadro «Alertas» para ver por qué.":""}`)}
   }catch(err){aviso(err.message);VAL.conexion={configurado:false,mensaje:err.message}}
-  finally{VAL.corriendo=false;VAL.progreso="";renderSunat()}
+  finally{VAL.corriendo=false;VAL.progreso="";renderSunat();if(VAL.tab==="ventas")marcarVentasValidadas()}
 }
 function filaGuardar(f,v){
   const p=paraSunat(f);
@@ -1975,7 +1980,7 @@ function renderSunat(){
     +kpi("Válidos, activos y habidos",c.valido,c.total?Math.round(c.valido/c.total*100)+"% del registro":"—","ok")
     +kpi("Observados",c.observado,"anulados, no existen, de baja o no habidos",c.observado?"bad":"")
     +kpi("Pendientes / con error",c.pendiente+c.error,c.error?`${c.error} con error de consulta`:"sin consultar todavía",c.error?"warn":"")
-    +kpi("No validables",c.no_validable,"tickets, recibos de servicios, sin RUC…");
+    +kpi("No validables",c.no_validable,"tickets, servicios públicos o sin RUC");
   renderAlertasSunat(VAL.tab);
   q("#sunatValidar").disabled=VAL.corriendo||!(c.pendiente+c.error);q("#sunatTodo").disabled=VAL.corriendo;
   q("#sunatValidar").textContent=VAL.corriendo?`Validando… ${VAL.progreso||""}`:`Validar con SUNAT (${c.pendiente+c.error})`;
@@ -1984,14 +1989,16 @@ function renderSunat(){
   const filas=VAL.libros[VAL.tab].map(f=>({f,r:resultadoDe(f),p:paraSunat(f)})).filter(({f,r})=>(!fil||r.resultado===fil||(fil==="pendiente"&&r.resultado==="error"))&&(!t||`${f.serie}-${f.numero} ${f.doc} ${f.nombre}`.toUpperCase().includes(t))&&(!VAL.diag||diagnosticos(r).includes(VAL.diag)));
   const est=(cod,tabla,okv)=>cod==null||cod===""?'<span class="note">—</span>':`<span class="chip ${String(cod)===okv||(okv==="1"&&String(cod)==="3")?"ok":"bad"}">${escH(tabla[cod]||cod)}</span>`;
   q("#sunatCabeceraDoc").textContent=VAL.tab==="ventas"?"Cliente":"Proveedor";
-  q("#sunatTabla").innerHTML=filas.length?filas.map(({f,r,p})=>{const [cl,tx]=RES_CHIP[r.resultado];return `<tr class="${r.resultado==="observado"?"flag":""}">
-    <td class="mono note">${escH(f.corr||"fila "+f.fila)}</td><td class="mono">${escH(f.fecha)}</td>
-    <td title="${escH(TIPO_CP[f.tipo]||"")}">${escH(f.tipo)}</td><td class="mono"><b>${escH(f.serie)}-${escH(f.numero)}</b></td>
-    <td class="mono">${escH(p.emisor||"—")}</td><td class="wrap" style="min-width:160px;max-width:240px">${escH(f.nombre)}<div class="note mono">${escH(f.doc)}</div></td>
+  VAL.vista=filas;
+  const mini=(cod,tabla,okv,etq)=>cod==null||cod===""?`<span class="mini muted" title="${etq}: sin consultar">—</span>`:`<span class="mini ${String(cod)===okv||(okv==="1"&&String(cod)==="3")?"ok":"bad"}" title="${etq}">${escH(tabla[cod]||cod)}</span>`;
+  q("#sunatTabla").innerHTML=filas.length?filas.map(({f,r,p},i)=>{const [cl,tx]=RES_CHIP[r.resultado];const dg=r.resultado!=="valido"&&r.resultado!=="pendiente"?diagnosticos(r):[];return `<tr class="cpe-fila${r.resultado==="observado"?" flag":""}" tabindex="0" data-cpe="${i}">
+    <td class="sticky-c"><b class="mono">${escH(f.serie)}-${escH(f.numero)}</b><div class="note"><span title="${escH(TIPO_CP[f.tipo]||"")}">${escH(f.tipo)}</span> · ${escH(f.corr||"fila "+f.fila)}</div></td>
+    <td class="mono">${escH(f.fecha)}</td>
+    <td class="cpe-nombre"><span class="ell" title="${escH(f.nombre)}">${escH(f.nombre)}</span><div class="note mono">${escH(f.doc)}</div></td>
     <td class="num">${money(f.total)}${p.convertido?`<div class="note">T.C. ${f.tc}</div>`:""}</td>
-    <td>${est(r.estadoCp,CP_TXT,"1")}</td><td>${est(r.estadoRuc,RUC_TXT,"00")}</td><td>${est(r.condDomiRuc,DOM_TXT,"00")}</td>
-    <td class="wrap" style="min-width:170px"><span class="chip ${cl}">${tx}</span>${r.resultado!=="valido"&&r.resultado!=="pendiente"?diagnosticos(r).map(k=>`<div class="diag-t">${escH(DIAG_INFO[k].titulo)}</div>`).join(""):""}${r.detalle&&r.resultado!=="valido"?`<div class="note">${escH(r.detalle)}</div>`:""}${(r.observaciones||[]).length?`<div class="note">${escH(r.observaciones.join(" · "))}</div>`:""}</td>
-    <td class="note">${r.validadoEn?fechaHora(r.validadoEn):"—"}</td></tr>`}).join(""):`<tr class="empty-row"><td colspan="12">${VAL.libros[VAL.tab].length?"Ningún comprobante coincide con el filtro.":`No se encontró el registro de ${VAL.tab} en esta liquidación.`}</td></tr>`;
+    <td class="cpe-sunat">${mini(r.estadoCp,CP_TXT,"1","Estado del comprobante")} ${mini(r.estadoRuc,RUC_TXT,"00","Estado del contribuyente")} ${mini(r.condDomiRuc,DOM_TXT,"00","Condición del domicilio")}</td>
+    <td class="cpe-res"><span class="chip ${cl}">${tx}</span>${dg.map(k=>`<div class="diag-t" title="${escH(DIAG_INFO[k].porque)}">${escH(DIAG_INFO[k].titulo)}</div>`).join("")}</td>
+    <td><button class="linkbtn" type="button" data-cpe="${i}">Ver</button></td></tr>`}).join(""):`<tr class="empty-row"><td colspan="7">${VAL.libros[VAL.tab].length?"Ningún comprobante coincide con el filtro.":`No se encontró el registro de ${VAL.tab} en esta liquidación.`}</td></tr>`;
 }
 /* Excel de la validación con el formato «EMPRESA - VALIDACION DE COMPROBANTES - MES»: franja y cabecera naranja, tabla con bordes */
 async function excelValidacion(){
@@ -2307,6 +2314,7 @@ async function rcCargarExcel(file){
     let wb;try{wb=XLSX.read(new Uint8Array(await file.arrayBuffer()),{type:"array",cellDates:true,cellFormula:false,bookVBA:false})}catch(e){throw new Error("No se pudo abrir: ¿es un Excel válido?")}
     const r=leerRegistroCompras(wb);
     RC.excel={...r,archivo:file.name,cargadoEn:ahoraTxt(),tam:file.size};RC.res=null;RC.guardado=null;
+    if(r.ruc&&DB.empresas.some(e=>e.ruc===r.ruc))ctxDesde({ruc:r.ruc,periodo:r.periodo},"compras");
     aviso(`Registro de Compras: ${r.filas.length} comprobante(s) leídos`);
   }catch(err){RC.excel=null;RC.res=null;info.hidden=false;info.className="rc-info bad";info.textContent=err.message;q("#rcExcelNombre").textContent=file.name;aviso(err.message);renderCompras(true);return}
   renderCompras();
@@ -2342,13 +2350,13 @@ async function rcGuardarHistorial(){
   if(!/^\d{11}$/.test(fila.ruc_empresa)||!/^\d{6}$/.test(fila.periodo)){aviso("Validación lista, pero no se guardó en el historial: el Excel no indica el RUC o el periodo de la empresa.");return}
   const {data,error}=await sb.from("validaciones_compras").insert(fila).select("id,ruc_empresa,razon_social,periodo,archivo_excel,archivo_txt,cargado_excel_en,cargado_txt_en,tolerancia,resumen,usuario_id,usuario_email,creado_en").single();
   if(error){aviso("Los resultados se muestran, pero no se pudieron guardar en el historial: "+mensajeError(error));return}
-  RC.historial.unshift(data);RC.guardado=data.id;renderRcHistorial();
+  RC.historial.unshift(data);RC.guardado=data.id;renderRcHistorial();renderCtx();renderVencimientos();
 }
 function rcEmpresa(){const ruc=(RC.excel&&RC.excel.ruc)||(RC.res&&RC.res.ruc);return ruc?DB.empresas.find(x=>x.ruc===ruc):null}
 
 /* ---- Filtros, orden y tabla ---- */
 const RC_COLS=[["corr","Correlativo"],["ruc","RUC"],["proveedor","Proveedor"],["tipo","Tipo"],["serie","Serie"],["numero","Número"],["fechaX","Fecha Excel"],["fechaT","Fecha TXT"],
-  ["totalX","Total Excel","num"],["totalT","Total TXT","num"],["estado","Estado"],["condicion","Condición contribuyente"],["domicilio","Condición domicilio"],["resultado","Resultado"]];
+  ["totalX","Total Excel","num"],["totalT","Total TXT","num"],["estado","Estado"],["condicion","Contribuyente"],["domicilio","Domicilio"],["resultado","Resultado"]];
 function rcFiltrar(){
   if(!RC.res)return [];
   const fr=q("#rcFRes").value,fp=nrm(q("#rcFProv").value),ft=q("#rcFTipo").value,fd=q("#rcFDesde").value,fh=q("#rcFHasta").value,fb=q("#rcFBuscar").value.trim().toUpperCase().replace(/\s+/g,"");
@@ -2411,14 +2419,14 @@ function renderCompras(conError){
   const s=R.resumen;
   const kpi=(t,v,sub,cl,f)=>`<button type="button" class="kpi-btn${q("#rcFRes").value===f&&f?" activo":""}" ${f!=null?`data-rcf="${f}"`:"disabled"}><div class="eyebrow">${t}</div><div class="v"${cl?` style="color:var(--${cl})"`:""}>${v}</div><div class="s">${sub}</div></button>`;
   q("#rcKpis").innerHTML=(R.desdeHistorial?`<div class="rc-hist-aviso">Viendo la validación guardada el ${fechaHora(R.validadoEn)} por ${escH(R.usuario)} · ${escH(R.archivos)} <button class="linkbtn" id="rcCerrarHist">Cerrar</button></div>`:"")
-    +kpi("Registro (Excel)",s.excel,"comprobantes importados",null,"")+kpi("Validador (TXT)",s.txt,"líneas leídas",null,null)
-    +kpi("Coinciden",`${s.coincide} <small>${s.pct}%</small>`,"RUC, tipo, serie, número, fecha e importe","ok","coincide")
-    +kpi("Diferencia de importe",s.dif_importe,"importe total distinto",s.dif_importe?"bad":"","dif_importe")
-    +kpi("Diferencia de fecha",s.dif_fecha,"fecha de emisión distinta",s.dif_fecha?"bad":"","dif_fecha")
-    +kpi("No encontrados en TXT",s.no_txt,"están en el Excel, no en el TXT",s.no_txt?"warn":"","no_txt")
-    +kpi("Solo en TXT",s.solo_txt,"no figuran en el registro",s.solo_txt?"warn":"","solo_txt")
-    +kpi("Duplicados",s.duplicado,"clave repetida en un archivo",s.duplicado?"warn":"","duplicado")
-    +kpi("Estado observado",s.observado,"no ACEPTADO, ACTIVO o HABIDO",s.observado?"bad":"","observado");
+    +`<div class="kgrp"><div class="eyebrow">Cargados</div><div class="kgrp-row">${kpi("Registro (Excel)",s.excel,"comprobantes importados",null,"")}${kpi("Validador (TXT)",s.txt,"líneas leídas",null,null)}</div></div>`
+    +`<div class="kgrp kgrp-ok"><div class="eyebrow">Resultado</div><div class="kgrp-row">${kpi("Coinciden",`${s.coincide} <small>${s.pct}%</small>`,"RUC, tipo, serie, número, fecha e importe","ok","coincide")}</div></div>`
+    +`<div class="kgrp kgrp-rev"><div class="eyebrow">Por revisar · ${problemasCompras(s)}</div><div class="kgrp-row kgrp-6">${kpi("Dif. de importe",s.dif_importe,"importe distinto",s.dif_importe?"bad":"","dif_importe")}
+      ${kpi("Dif. de fecha",s.dif_fecha,"fecha distinta",s.dif_fecha?"bad":"","dif_fecha")}
+      ${kpi("No están en TXT",s.no_txt,"en el Excel, no en el TXT",s.no_txt?"warn":"","no_txt")}
+      ${kpi("Solo en TXT",s.solo_txt,"no figuran en el registro",s.solo_txt?"warn":"","solo_txt")}
+      ${kpi("Duplicados",s.duplicado,"clave repetida",s.duplicado?"warn":"","duplicado")}
+      ${kpi("Observados",s.observado,"no ACEPTADO, ACTIVO o HABIDO",s.observado?"bad":"","observado")}</div></div>`;
   renderRcAlertas();
   /* opciones de filtros */
   const tipos=[...new Set(R.filas.map(r=>rcTipo(r.tipo)).filter(Boolean))].sort();
@@ -2805,6 +2813,7 @@ function contextoNotas(){
 function recomendaciones(ruc,periodo){
   const out=[];const add=(nivel,titulo,texto,detalle)=>out.push({nivel,titulo,texto,detalle:detalle||[]});
   const o=ENGINE?ENGINE.observaciones():null;
+  recomendacionesSunat(ruc,periodo,o,add);
   if(o&&o.ruc===ruc&&o.periodo===periodo){
     if(o.criticas.length)add("bad","Observaciones críticas en el PLAME",`Hay ${o.criticas.length} observación(es) crítica(s) en la planilla: corrígelas antes de importar el ZIP al PDT PLAME.`,o.criticas);
     if(o.sinCodigo.length)add("bad","Conceptos sin código PLAME",`${o.sinCodigo.length} columna(s) con montos no se están exportando: asígnales un código en «Archivos TXT» o regístralas como código propio de la empresa.`,o.sinCodigo.map(x=>`${x.h}: S/ ${money(x.t)}`));
@@ -2812,7 +2821,7 @@ function recomendaciones(ruc,periodo){
     if(o.ceses.length)add("info","Ceses del mes",`Confirma la baja en el T-Registro y la liquidación de beneficios (CTS, vacaciones truncas, gratificación trunca) de: ${o.ceses.join(", ")}.`);
     if(o.ingresos.length)add("info","Ingresos del mes",`Verifica el alta en el T-Registro de: ${o.ingresos.join(", ")}.`);
     if(o.rhSinNumero)add("bad","Recibos por honorarios sin número",`${o.rhSinNumero} recibo(s) no tienen número y no se exportan al .4ta: complétalos en «Recibos por honorarios».`);
-    if(o.rhSinRetencion.length)add("warn","Recibos mayores a S/ 1,500 sin retención",`Verifica si estos prestadores tienen suspensión de 4ta categoría vigente; si no, corresponde retener el 8 %.`,o.rhSinRetencion);
+    if(o.rhSinRetencion.length)add("warn",`Recibos mayores a S/ ${money(paramVig("ret_4ta_umbral",periodo)||1500)} sin retención`,`Verifica si estos prestadores tienen suspensión de 4ta categoría vigente; si no, corresponde retener el ${paramVig("ret_4ta_pct",periodo)||8} %.`,o.rhSinRetencion);
     if(!o.criticas.length&&!o.sinCodigo.length&&!o.rhSinNumero)add("ok","PLAME sin observaciones críticas","La planilla cargada no tiene observaciones críticas: puedes descargar el ZIP e importarlo al PDT PLAME.");
   }
   if(VAL.ruc===ruc&&VAL.periodo===periodo){
@@ -2908,6 +2917,383 @@ async function eliminarNota(id){
   DB.notas.splice(DB.notas.indexOf(n),1);aviso("Comentario eliminado");renderNotas();renderPanel();
 }
 
+/* ---------- 8h. Versión 8: tablas SUNAT, barra común de empresa y periodo, flujo del mes y vencimientos ----------
+   Las tablas SUNAT (valores con vigencia, cronograma y códigos) se leen de Supabase (actualización v6).
+   Si aún no se ejecutó el SQL v6, se usan los valores incluidos aquí (REF_BASE). */
+const REF_BASE={"parametros":[{"clave":"uit","valor":5350,"descripcion":"Unidad Impositiva Tributaria","vigente_desde":"2025-01-01","vigente_hasta":"2025-12-31","base_legal":"D.S. 260-2024-EF"},{"clave":"uit","valor":5500,"descripcion":"Unidad Impositiva Tributaria","vigente_desde":"2026-01-01","vigente_hasta":null,"base_legal":"D.S. 301-2025-EF"},{"clave":"rmv","valor":1130,"descripcion":"Remuneración Mínima Vital","vigente_desde":"2025-01-01","vigente_hasta":"2026-09-30","base_legal":"D.S. 006-2024-TR"},{"clave":"rmv","valor":1230,"descripcion":"Remuneración Mínima Vital","vigente_desde":"2026-10-01","vigente_hasta":null,"base_legal":"D.S. 015-2026-TR (1.er tramo; el 2.º tramo a S/ 1,300 se fijará por nuevo D.S. en 2027)"},{"clave":"asig_familiar_pct","valor":10,"descripcion":"Asignación familiar (% de la RMV)","vigente_desde":"2000-01-01","vigente_hasta":null,"base_legal":"Ley 25129"},{"clave":"ret_4ta_pct","valor":8,"descripcion":"Retención de 4ta categoría (%)","vigente_desde":"2000-01-01","vigente_hasta":null,"base_legal":"Ley del Impuesto a la Renta, art. 74"},{"clave":"ret_4ta_umbral","valor":1500,"descripcion":"Monto del recibo desde el que se retiene la 4ta (más de S/)","vigente_desde":"2000-01-01","vigente_hasta":null,"base_legal":"SUNAT · retenciones de 4ta categoría"},{"clave":"susp_4ta_anual","valor":48125,"descripcion":"Suspensión de 4ta: ingresos anuales proyectados hasta","vigente_desde":"2026-01-01","vigente_hasta":"2026-12-31","base_legal":"R.S. 390-2025/SUNAT"},{"clave":"susp_4ta_mensual","valor":4010,"descripcion":"Excepción de pagos a cuenta de 4ta: ingresos del mes hasta","vigente_desde":"2026-01-01","vigente_hasta":"2026-12-31","base_legal":"R.S. 390-2025/SUNAT"},{"clave":"essalud_pct","valor":9,"descripcion":"Aporte a EsSalud del empleador (%)","vigente_desde":"2000-01-01","vigente_hasta":null,"base_legal":"Ley 26790"},{"clave":"onp_pct","valor":13,"descripcion":"Aporte al SNP - ONP del trabajador (%)","vigente_desde":"2000-01-01","vigente_hasta":null,"base_legal":"D.L. 19990"},{"clave":"igv_pct","valor":18,"descripcion":"IGV + IPM (%)","vigente_desde":"2011-03-01","vigente_hasta":null,"base_legal":"Ley del IGV (16 % + 2 % IPM)"},{"clave":"deduccion_5ta_uit","valor":7,"descripcion":"Deducción anual de 5ta categoría (UIT)","vigente_desde":"2000-01-01","vigente_hasta":null,"base_legal":"Ley del Impuesto a la Renta, art. 46"}],"cronograma":[{"periodo":"202601","grupo":"0","fecha":"2026-02-16"},{"periodo":"202601","grupo":"1","fecha":"2026-02-17"},{"periodo":"202601","grupo":"2-3","fecha":"2026-02-18"},{"periodo":"202601","grupo":"4-5","fecha":"2026-02-19"},{"periodo":"202601","grupo":"6-7","fecha":"2026-02-20"},{"periodo":"202601","grupo":"8-9","fecha":"2026-02-23"},{"periodo":"202601","grupo":"BC","fecha":"2026-02-24"},{"periodo":"202602","grupo":"0","fecha":"2026-03-16"},{"periodo":"202602","grupo":"1","fecha":"2026-03-17"},{"periodo":"202602","grupo":"2-3","fecha":"2026-03-18"},{"periodo":"202602","grupo":"4-5","fecha":"2026-03-19"},{"periodo":"202602","grupo":"6-7","fecha":"2026-03-20"},{"periodo":"202602","grupo":"8-9","fecha":"2026-03-23"},{"periodo":"202602","grupo":"BC","fecha":"2026-03-24"},{"periodo":"202603","grupo":"0","fecha":"2026-04-17"},{"periodo":"202603","grupo":"1","fecha":"2026-04-20"},{"periodo":"202603","grupo":"2-3","fecha":"2026-04-21"},{"periodo":"202603","grupo":"4-5","fecha":"2026-04-22"},{"periodo":"202603","grupo":"6-7","fecha":"2026-04-23"},{"periodo":"202603","grupo":"8-9","fecha":"2026-04-24"},{"periodo":"202603","grupo":"BC","fecha":"2026-04-27"},{"periodo":"202604","grupo":"0","fecha":"2026-05-18"},{"periodo":"202604","grupo":"1","fecha":"2026-05-19"},{"periodo":"202604","grupo":"2-3","fecha":"2026-05-20"},{"periodo":"202604","grupo":"4-5","fecha":"2026-05-21"},{"periodo":"202604","grupo":"6-7","fecha":"2026-05-22"},{"periodo":"202604","grupo":"8-9","fecha":"2026-05-25"},{"periodo":"202604","grupo":"BC","fecha":"2026-05-26"},{"periodo":"202605","grupo":"0","fecha":"2026-06-15"},{"periodo":"202605","grupo":"1","fecha":"2026-06-16"},{"periodo":"202605","grupo":"2-3","fecha":"2026-06-17"},{"periodo":"202605","grupo":"4-5","fecha":"2026-06-18"},{"periodo":"202605","grupo":"6-7","fecha":"2026-06-19"},{"periodo":"202605","grupo":"8-9","fecha":"2026-06-22"},{"periodo":"202605","grupo":"BC","fecha":"2026-06-23"},{"periodo":"202606","grupo":"0","fecha":"2026-07-15"},{"periodo":"202606","grupo":"1","fecha":"2026-07-16"},{"periodo":"202606","grupo":"2-3","fecha":"2026-07-17"},{"periodo":"202606","grupo":"4-5","fecha":"2026-07-20"},{"periodo":"202606","grupo":"6-7","fecha":"2026-07-21"},{"periodo":"202606","grupo":"8-9","fecha":"2026-07-22"},{"periodo":"202606","grupo":"BC","fecha":"2026-07-24"},{"periodo":"202607","grupo":"0","fecha":"2026-08-18"},{"periodo":"202607","grupo":"1","fecha":"2026-08-19"},{"periodo":"202607","grupo":"2-3","fecha":"2026-08-20"},{"periodo":"202607","grupo":"4-5","fecha":"2026-08-21"},{"periodo":"202607","grupo":"6-7","fecha":"2026-08-24"},{"periodo":"202607","grupo":"8-9","fecha":"2026-08-25"},{"periodo":"202607","grupo":"BC","fecha":"2026-08-26"},{"periodo":"202608","grupo":"0","fecha":"2026-09-15"},{"periodo":"202608","grupo":"1","fecha":"2026-09-16"},{"periodo":"202608","grupo":"2-3","fecha":"2026-09-17"},{"periodo":"202608","grupo":"4-5","fecha":"2026-09-18"},{"periodo":"202608","grupo":"6-7","fecha":"2026-09-19"},{"periodo":"202608","grupo":"8-9","fecha":"2026-09-22"},{"periodo":"202608","grupo":"BC","fecha":"2026-09-23"},{"periodo":"202609","grupo":"0","fecha":"2026-10-16"},{"periodo":"202609","grupo":"1","fecha":"2026-10-19"},{"periodo":"202609","grupo":"2-3","fecha":"2026-10-20"},{"periodo":"202609","grupo":"4-5","fecha":"2026-10-21"},{"periodo":"202609","grupo":"6-7","fecha":"2026-10-22"},{"periodo":"202609","grupo":"8-9","fecha":"2026-10-23"},{"periodo":"202609","grupo":"BC","fecha":"2026-10-26"},{"periodo":"202610","grupo":"0","fecha":"2026-11-16"},{"periodo":"202610","grupo":"1","fecha":"2026-11-17"},{"periodo":"202610","grupo":"2-3","fecha":"2026-11-18"},{"periodo":"202610","grupo":"4-5","fecha":"2026-11-19"},{"periodo":"202610","grupo":"6-7","fecha":"2026-11-20"},{"periodo":"202610","grupo":"8-9","fecha":"2026-11-23"},{"periodo":"202610","grupo":"BC","fecha":"2026-11-24"},{"periodo":"202611","grupo":"0","fecha":"2026-12-17"},{"periodo":"202611","grupo":"1","fecha":"2026-12-18"},{"periodo":"202611","grupo":"2-3","fecha":"2026-12-21"},{"periodo":"202611","grupo":"4-5","fecha":"2026-12-22"},{"periodo":"202611","grupo":"6-7","fecha":"2026-12-23"},{"periodo":"202611","grupo":"8-9","fecha":"2026-12-24"},{"periodo":"202611","grupo":"BC","fecha":"2026-12-28"},{"periodo":"202612","grupo":"0","fecha":"2027-01-18"},{"periodo":"202612","grupo":"1","fecha":"2027-01-19"},{"periodo":"202612","grupo":"2-3","fecha":"2027-01-20"},{"periodo":"202612","grupo":"4-5","fecha":"2027-01-21"},{"periodo":"202612","grupo":"6-7","fecha":"2027-01-22"},{"periodo":"202612","grupo":"8-9","fecha":"2027-01-25"},{"periodo":"202612","grupo":"BC","fecha":"2027-01-26"}],"codigos":[{"tabla":"estado_cp","codigo":"0","descripcion":"No existe","nivel":"error","accion":"Revisar serie, número, fecha e importe; pedir al emisor que lo informe a SUNAT"},{"tabla":"estado_cp","codigo":"1","descripcion":"Aceptado","nivel":"ok","accion":"Comprobante válido"},{"tabla":"estado_cp","codigo":"2","descripcion":"Anulado","nivel":"error","accion":"No usar para costo ni crédito fiscal"},{"tabla":"estado_cp","codigo":"3","descripcion":"Autorizado","nivel":"ok","accion":"Comprobante físico autorizado por imprenta: válido"},{"tabla":"estado_cp","codigo":"4","descripcion":"No autorizado","nivel":"error","accion":"No válido: pedir un comprobante correcto"},{"tabla":"estado_ruc","codigo":"00","descripcion":"Activo","nivel":"ok","accion":"Sin acción"},{"tabla":"estado_ruc","codigo":"01","descripcion":"Baja provisional","nivel":"alerta","accion":"Revisar la fecha de la baja frente a la fecha de emisión"},{"tabla":"estado_ruc","codigo":"02","descripcion":"Baja provisional de oficio","nivel":"error","accion":"Confirmar con el proveedor antes de usar el comprobante"},{"tabla":"estado_ruc","codigo":"03","descripcion":"Suspensión temporal","nivel":"alerta","accion":"Revisar si emitió durante la suspensión"},{"tabla":"estado_ruc","codigo":"10","descripcion":"Baja definitiva","nivel":"error","accion":"No debería emitir comprobantes: revisar el caso"},{"tabla":"estado_ruc","codigo":"11","descripcion":"Baja de oficio","nivel":"error","accion":"No debería emitir comprobantes: revisar el caso"},{"tabla":"estado_ruc","codigo":"22","descripcion":"Inhabilitado - venta única","nivel":"error","accion":"Revisar el caso con el área contable"},{"tabla":"cond_domicilio","codigo":"00","descripcion":"Habido","nivel":"ok","accion":"Sin acción"},{"tabla":"cond_domicilio","codigo":"09","descripcion":"Pendiente","nivel":"alerta","accion":"Volver a consultar"},{"tabla":"cond_domicilio","codigo":"11","descripcion":"Por verificar","nivel":"alerta","accion":"Volver a consultar"},{"tabla":"cond_domicilio","codigo":"12","descripcion":"No habido","nivel":"error","accion":"Riesgo: revisar antes de usar el crédito fiscal"},{"tabla":"cond_domicilio","codigo":"20","descripcion":"No hallado","nivel":"error","accion":"Riesgo: revisar antes de usar el crédito fiscal"},{"tabla":"tipo_cp_consulta","codigo":"01","descripcion":"Factura","nivel":"info","accion":""},{"tabla":"tipo_cp_consulta","codigo":"03","descripcion":"Boleta de venta","nivel":"info","accion":""},{"tabla":"tipo_cp_consulta","codigo":"04","descripcion":"Liquidación de compra","nivel":"info","accion":""},{"tabla":"tipo_cp_consulta","codigo":"07","descripcion":"Nota de crédito","nivel":"info","accion":""},{"tabla":"tipo_cp_consulta","codigo":"08","descripcion":"Nota de débito","nivel":"info","accion":""},{"tabla":"tipo_cp_consulta","codigo":"R1","descripcion":"Recibo por honorarios","nivel":"info","accion":""},{"tabla":"tipo_cp_consulta","codigo":"R7","descripcion":"Nota de crédito de recibos","nivel":"info","accion":""},{"tabla":"tipo_cp_registro","codigo":"00","descripcion":"Otros","nivel":"info","accion":"Se revisa manualmente"},{"tabla":"tipo_cp_registro","codigo":"01","descripcion":"Factura","nivel":"info","accion":""},{"tabla":"tipo_cp_registro","codigo":"02","descripcion":"Recibo por honorarios","nivel":"info","accion":""},{"tabla":"tipo_cp_registro","codigo":"03","descripcion":"Boleta de venta","nivel":"info","accion":""},{"tabla":"tipo_cp_registro","codigo":"07","descripcion":"Nota de crédito","nivel":"info","accion":""},{"tabla":"tipo_cp_registro","codigo":"08","descripcion":"Nota de débito","nivel":"info","accion":""},{"tabla":"tipo_cp_registro","codigo":"12","descripcion":"Ticket o cinta de máquina registradora","nivel":"info","accion":"No se valida en la consulta integrada"},{"tabla":"tipo_cp_registro","codigo":"14","descripcion":"Recibo de servicios públicos","nivel":"info","accion":"No se valida en la consulta integrada"},{"tabla":"tipo_cp_registro","codigo":"50","descripcion":"DUA (importación)","nivel":"info","accion":"No se valida en la consulta integrada"},{"tabla":"tipo_cp_registro","codigo":"91","descripcion":"Comprobante de no domiciliado","nivel":"info","accion":"No se valida en la consulta integrada"},{"tabla":"tipo_doc_plame","codigo":"01","descripcion":"DNI","nivel":"info","accion":""},{"tabla":"tipo_doc_plame","codigo":"04","descripcion":"Carné de extranjería","nivel":"info","accion":""},{"tabla":"tipo_doc_plame","codigo":"07","descripcion":"Pasaporte","nivel":"info","accion":""},{"tabla":"tipo_doc_plame","codigo":"09","descripcion":"Carné de solicitante de refugio","nivel":"info","accion":""},{"tabla":"tipo_doc_plame","codigo":"22","descripcion":"Carné de identidad RR.EE.","nivel":"info","accion":""},{"tabla":"tipo_doc_plame","codigo":"23","descripcion":"Carné PTP","nivel":"info","accion":""},{"tabla":"tipo_doc_plame","codigo":"24","descripcion":"Documento de identidad extranjero","nivel":"info","accion":""},{"tabla":"tipo_doc_registro","codigo":"0","descripcion":"Doc. tributario no domiciliado sin RUC","nivel":"info","accion":""},{"tabla":"tipo_doc_registro","codigo":"1","descripcion":"DNI","nivel":"info","accion":""},{"tabla":"tipo_doc_registro","codigo":"4","descripcion":"Carné de extranjería","nivel":"info","accion":""},{"tabla":"tipo_doc_registro","codigo":"6","descripcion":"RUC","nivel":"info","accion":""},{"tabla":"tipo_doc_registro","codigo":"7","descripcion":"Pasaporte","nivel":"info","accion":""}]};
+const REF={parametros:REF_BASE.parametros.slice(),cronograma:REF_BASE.cronograma.slice(),codigos:REF_BASE.codigos.slice()};
+const GRUPOS_RUC=[["0","0"],["1","1"],["2-3","2 y 3"],["4-5","4 y 5"],["6-7","6 y 7"],["8-9","8 y 9"],["BC","Buenos contrib."]];
+const PARAM_FMT={uit:"soles",rmv:"soles",asig_familiar_pct:"pct",ret_4ta_pct:"pct",ret_4ta_umbral:"soles",susp_4ta_anual:"soles",susp_4ta_mensual:"soles",essalud_pct:"pct",onp_pct:"pct",igv_pct:"pct",deduccion_5ta_uit:"uit"};
+const MES_CORTO=["ene","feb","mar","abr","may","jun","jul","ago","set","oct","nov","dic"];
+const DIA_CORTO=["dom","lun","mar","mié","jue","vie","sáb"];
+const hoyISO=()=>{if(window.__hoy)return window.__hoy;const d=new Date();return `${d.getFullYear()}-${p2(d.getMonth()+1)}-${p2(d.getDate())}`};
+const diasHasta=iso=>{const [a,b,c]=iso.split("-").map(Number),[x,y,z]=hoyISO().split("-").map(Number);return Math.round((Date.UTC(a,b-1,c)-Date.UTC(x,y-1,z))/864e5)};
+const fechaCorta=iso=>{if(!iso)return "—";const [y,m,d]=iso.split("-").map(Number);return `${d} ${MES_CORTO[m-1]}${y!==+hoyISO().slice(0,4)?" "+y:""}`};
+const fechaLarga=iso=>{if(!iso)return "—";const [y,m,d]=iso.split("-").map(Number);return `${DIA_CORTO[new Date(y,m-1,d).getDay()]} ${d} de ${MESES_UI[m-1].toLowerCase()} de ${y}`};
+const periodoAnterior=()=>{const [y,m]=hoyISO().split("-").map(Number);const d=new Date(y,m-2,1);return `${d.getFullYear()}${p2(d.getMonth()+1)}`};
+const isoDePeriodo=per=>`${per.slice(0,4)}-${per.slice(4,6)}-01`;
+const mesInput=per=>per?`${per.slice(0,4)}-${per.slice(4)}`:"";
+const grupoRuc=ruc=>{const d=+String(ruc||"").slice(-1);return !/^\d{11}$/.test(String(ruc||""))?"":d===0?"0":d===1?"1":d<=3?"2-3":d<=5?"4-5":d<=7?"6-7":"8-9"};
+const nombreGrupo=g=>(GRUPOS_RUC.find(x=>x[0]===g)||[g,g])[1];
+
+/* Valor vigente de un parámetro en un periodo (primer día del periodo) */
+function paramVig(clave,periodo){
+  const f=periodo&&/^\d{6}$/.test(periodo)?isoDePeriodo(periodo):hoyISO();
+  const c=REF.parametros.filter(p=>p.clave===clave&&p.vigente_desde<=f&&(!p.vigente_hasta||p.vigente_hasta>=f)).sort((a,b)=>b.vigente_desde.localeCompare(a.vigente_desde))[0];
+  return c?+c.valor:null;
+}
+function paramFila(clave,periodo){const f=periodo?isoDePeriodo(periodo):hoyISO();return REF.parametros.filter(p=>p.clave===clave&&p.vigente_desde<=f&&(!p.vigente_hasta||p.vigente_hasta>=f)).sort((a,b)=>b.vigente_desde.localeCompare(a.vigente_desde))[0]||null}
+function fmtParam(clave,v){if(v==null)return "—";const t=PARAM_FMT[clave];return t==="pct"?`${+v} %`:t==="uit"?`${+v} UIT`:`S/ ${money(+v)}`}
+function vencimiento(ruc,periodo){const g=grupoRuc(ruc);if(!g||!periodo)return null;const r=REF.cronograma.find(c=>c.periodo===periodo&&c.grupo===g);return r?r.fecha:null}
+function codigoRef(tabla,codigo){return REF.codigos.find(c=>c.tabla===tabla&&String(c.codigo)===String(codigo))||null}
+
+/* ---- Flujo del mes: 5 pasos por empresa y periodo ---- */
+const FLUJO={filas:[],marcados:new Set()};
+const PASOS=[[1,"Liquidación","exportar"],[2,"Ventas SUNAT","sunat"],[3,"Compras","compras"],[4,"PLAME","exportar"],[5,"Declarado","historial"]];
+const PASO_TXT={pendiente:"pendiente",alertas:"con alertas",listo:"listo",vencido:"vencido"};
+const problemasCompras=s=>s?["dif_importe","dif_fecha","no_txt","solo_txt","duplicado","observado","incompleto"].reduce((t,k)=>t+(+s[k]||0),0):0;
+function pasosDe(ruc,periodo){
+  const fila=n=>FLUJO.filas.find(x=>x.ruc_empresa===ruc&&x.periodo===periodo&&+x.paso===n);
+  const x=DB.exportaciones.find(z=>z.ruc===ruc&&z.periodo===periodo);
+  const vc=(RC.historial||[]).filter(h=>h.ruc_empresa===ruc&&h.periodo===periodo).sort((a,b)=>String(b.creado_en).localeCompare(String(a.creado_en)))[0];
+  const f1=fila(1),f2=fila(2);const ven=vencimiento(ruc,periodo);
+  const out=[
+    f1?{estado:f1.estado,detalle:f1.detalle}:(x||vc||f2)?{estado:"listo",detalle:"Hay pasos posteriores registrados"}:{estado:"pendiente",detalle:""},
+    f2?{estado:f2.estado,detalle:f2.detalle}:{estado:"pendiente",detalle:"Sin validación de ventas registrada"},
+    vc?{estado:problemasCompras(vc.resumen)?"alertas":"listo",detalle:`${(vc.resumen||{}).coincide||0} de ${(vc.resumen||{}).excel||0} coinciden · ${fechaHora(vc.creado_en)}`}:{estado:"pendiente",detalle:"Sin validación de compras guardada"},
+    x?{estado:x.estado==="observado"?"alertas":"listo",detalle:`ZIP ${x.archivo||"registrado"}`}:{estado:"pendiente",detalle:"ZIP aún no generado"},
+    x&&x.estado==="declarado"?{estado:"listo",detalle:"Marcado como declarado"}:ven&&diasHasta(ven)<0?{estado:"vencido",detalle:`Venció el ${fechaLarga(ven)}`}:{estado:"pendiente",detalle:ven?`Vence el ${fechaLarga(ven)}`:"Sin fecha en el cronograma"},
+  ];
+  return out.map((p,i)=>({n:i+1,titulo:PASOS[i][1],sec:PASOS[i][2],...p}));
+}
+function htmlPasos(ruc,periodo,boton){
+  return pasosDe(ruc,periodo).map(p=>{const t=`${p.n} · ${p.titulo}: ${PASO_TXT[p.estado]}${p.detalle?" — "+p.detalle:""}`;
+    return boton?`<button type="button" class="paso p-${p.estado}" data-paso-ir="${p.sec}" data-paso-ruc="${ruc}" title="${escH(t)}" aria-label="${escH(t)}">${p.n}</button>`
+      :`<span class="paso p-${p.estado}" title="${escH(t)}">${p.n}</span>`}).join("");
+}
+const avance=(ruc,periodo)=>pasosDe(ruc,periodo).filter(p=>p.estado==="listo").length;
+async function marcarPaso(ruc,periodo,paso,estado,detalle){
+  if(!DB.v6||!/^\d{11}$/.test(String(ruc||""))||!/^\d{6}$/.test(String(periodo||""))||!DB.empresas.some(e=>e.ruc===ruc))return;
+  const k=`${ruc}|${periodo}|${paso}|${estado}|${detalle}`;if(FLUJO.marcados.has(k))return;FLUJO.marcados.add(k);
+  const fila={ruc_empresa:ruc,periodo,paso,estado,detalle:String(detalle||"").slice(0,300),usuario_email:DB.user.email||""};
+  const {error}=await sb.from("flujo_mensual").upsert(fila,{onConflict:"ruc_empresa,periodo,paso"});
+  if(error){FLUJO.marcados.delete(k);return}
+  const i=FLUJO.filas.findIndex(x=>x.ruc_empresa===ruc&&x.periodo===periodo&&+x.paso===paso);
+  if(i>=0)FLUJO.filas[i]={...FLUJO.filas[i],...fila};else FLUJO.filas.push(fila);
+  renderCtx();renderVencimientos();
+}
+function marcarVentasValidadas(){
+  if(!VAL.ruc||!VAL.periodo||!VAL.libros.ventas.length)return;
+  const c=contarSunat("ventas");const malos=c.observado+c.error+c.pendiente;
+  marcarPaso(VAL.ruc,VAL.periodo,2,malos?"alertas":"listo",`${c.valido} válido(s) · ${c.observado} observado(s) · ${c.pendiente+c.error} pendiente(s) · ${c.no_validable} no validable(s)`);
+}
+
+/* ---- Barra común: empresa y periodo ---- */
+const CTX={ruc:"",periodo:"",listo:false,sec:"panel"};
+function ctxIniciar(){
+  const c=prefs().ctx||{};const existe=r=>DB.empresas.some(e=>e.ruc===r);
+  CTX.ruc=existe(c.ruc)?c.ruc:existe(prefs().ruc)?prefs().ruc:((DB.empresas.find(e=>e.activa)||{}).ruc||"");
+  CTX.periodo=/^\d{6}$/.test(c.periodo||"")?c.periodo:periodoAnterior();CTX.listo=true;
+  aplicarCtx("inicio");renderCtx();
+}
+function ctxDesde(parcial,origen){
+  if(!CTX.listo)return;
+  const n={ruc:CTX.ruc,periodo:CTX.periodo};
+  if(parcial.ruc&&DB.empresas.some(e=>e.ruc===parcial.ruc))n.ruc=parcial.ruc;
+  if(parcial.periodo&&/^\d{6}$/.test(parcial.periodo))n.periodo=parcial.periodo;
+  if(n.ruc===CTX.ruc&&n.periodo===CTX.periodo){renderCtx();return}
+  CTX.ruc=n.ruc;CTX.periodo=n.periodo;setPref("ctx",{ruc:CTX.ruc,periodo:CTX.periodo});
+  aplicarCtx(origen);renderCtx();
+}
+function aplicarCtx(origen){
+  /* Exportar: solo cambia de empresa si no hay una liquidación cargada (para no mezclar datos) */
+  if(ENGINE&&CTX.ruc&&!["exportar","archivo"].includes(origen)){const es=ENGINE.estado();if(!es.cargado&&es.ruc!==CTX.ruc)ENGINE.abrirEmpresa(CTX.ruc)}
+  /* Validación SUNAT: sigue la barra mientras no haya registros cargados */
+  if(!["sunat","archivo"].includes(origen)&&!(VAL.libros.ventas.length+VAL.libros.compras.length)&&(VAL.ruc!==CTX.ruc||VAL.periodo!==CTX.periodo)){
+    VAL.ruc=CTX.ruc;VAL.periodo=CTX.periodo;if(DB.user&&VAL.ruc)cargarResultadosGuardados().then(renderSunat);
+  }
+  if(origen!=="notas"){NOTAS.ruc=CTX.ruc;NOTAS.periodo=CTX.periodo}
+  if(origen!=="panel"&&CTX.periodo){q("#dashMes").value=String(+CTX.periodo.slice(4));q("#dashAnio").value=CTX.periodo.slice(0,4)}
+  if(DB.user){renderSunat();renderNotas();renderPanel();renderEmpresas()}
+}
+/* Lo cargado en la sección visible, si es de otra empresa o periodo que la barra */
+function cargadoEnSeccion(sec){
+  if(sec==="exportar"&&ENGINE){const es=ENGINE.estado();return es.cargado?{ruc:es.ruc,periodo:es.periodo,que:"la liquidación cargada"}:null}
+  if(sec==="sunat"&&VAL.libros.ventas.length+VAL.libros.compras.length)return {ruc:VAL.ruc,periodo:VAL.periodo,que:"los registros cargados"};
+  if(sec==="compras"&&RC.excel)return {ruc:RC.excel.ruc,periodo:RC.excel.periodo,que:"el Registro de Compras cargado"};
+  return null;
+}
+function renderCtx(){
+  const bar=q("#ctxBar");if(!bar||!DB.user||!CTX.listo)return;
+  bar.hidden=["config","sugerencias","consulta"].includes(CTX.sec);
+  const se=q("#ctxEmpresa");const lista=DB.empresas.filter(e=>e.activa||e.ruc===CTX.ruc).slice().sort((a,b)=>a.nombre.localeCompare(b.nombre));
+  se.innerHTML=(CTX.ruc?"":`<option value="">Elige la empresa</option>`)+lista.map(e=>`<option value="${e.ruc}">${escH(e.nombre)}</option>`).join("");se.value=CTX.ruc;
+  const e=DB.empresas.find(x=>x.ruc===CTX.ruc);bar.style.setProperty("--c",e?colorDe(e):"var(--accent)");
+  q("#ctxPeriodo").value=mesInput(CTX.periodo);
+  const ven=vencimiento(CTX.ruc,CTX.periodo),vb=q("#ctxVence");
+  if(!CTX.ruc){vb.textContent="—";vb.className=""}
+  else if(!ven){vb.textContent="Sin cronograma";vb.className="";vb.title="No hay fechas de vencimiento para este periodo en Tablas SUNAT"}
+  else{const x=DB.exportaciones.find(z=>z.ruc===CTX.ruc&&z.periodo===CTX.periodo);const d=diasHasta(ven);
+    vb.innerHTML=`${fechaCorta(ven)} <small>· RUC termina en ${CTX.ruc.slice(-1)}</small>`;vb.className=x&&x.estado==="declarado"?"v-ok":d<0?"v-bad":d<=3?"v-bad":d<=7?"v-warn":"v-ok";
+    vb.title=`${fechaLarga(ven)} · ${x&&x.estado==="declarado"?"declarado":d<0?`venció hace ${-d} día(s)`:d===0?"vence hoy":`faltan ${d} día(s)`}`}
+  q("#ctxPasos").innerHTML=CTX.ruc?htmlPasos(CTX.ruc,CTX.periodo,true):'<span class="note">Elige una empresa</span>';
+  let av=q("#ctxAviso");if(!av){av=document.createElement("div");av.id="ctxAviso";av.className="ctx-aviso";bar.appendChild(av)}
+  const c=cargadoEnSeccion(CTX.sec);
+  if(c&&c.ruc&&(c.ruc!==CTX.ruc||(c.periodo&&c.periodo!==CTX.periodo))){
+    const ce=DB.empresas.find(x=>x.ruc===c.ruc);
+    av.hidden=false;av.innerHTML=`En esta sección, ${c.que} ${c.que.includes("registros")?"son":"es"} de <b>${escH(ce?ce.nombre:"RUC "+c.ruc)}</b>${c.periodo?` · ${escH(perLabel(c.periodo))}`:""}. ${ce?`<button type="button" class="linkbtn" id="ctxUsarCargado">Usar en la barra</button>`:""}`;
+    av.dataset.ruc=c.ruc;av.dataset.periodo=c.periodo||"";
+  }else{av.hidden=true;av.innerHTML=""}
+}
+
+/* ---- Panel: próximos vencimientos ---- */
+let vencTodos=false;
+function semaforo(ven,declarado){
+  if(declarado)return ["ok","Declarado"];if(!ven)return ["muted","Sin fecha"];
+  const d=diasHasta(ven);return d<0?["bad",`Venció hace ${-d} día${-d===1?"":"s"}`]:d===0?["bad","Vence hoy"]:d===1?["bad","Mañana"]:d<=3?["bad",`${d} días`]:d<=7?["warn",`${d} días`]:["ok",`${d} días`];
+}
+function renderVencimientos(){
+  if(!DB.user||!q("#dashVencTabla"))return;
+  const per=periodoPanel();
+  const filas=DB.empresas.filter(e=>e.activa).map(e=>{const ven=vencimiento(e.ruc,per);const x=DB.exportaciones.find(z=>z.ruc===e.ruc&&z.periodo===per);const dec=!!(x&&x.estado==="declarado");return {e,ven,dec,av:avance(e.ruc,per)}})
+    .sort((a,b)=>(a.dec-b.dec)||String(a.ven||"9").localeCompare(String(b.ven||"9"))||(a.av-b.av)||a.e.nombre.localeCompare(b.e.nombre));
+  const pend=filas.filter(f=>!f.dec);
+  q("#dashVencNote").textContent=`${perLabel(per)} · ${pend.length} de ${filas.length} empresa(s) por declarar${REF.cronograma.some(c=>c.periodo===per)?"":" · este periodo no tiene fechas en Tablas SUNAT"}`;
+  const vis=vencTodos?filas:filas.slice(0,8);
+  q("#dashVencTabla").innerHTML=vis.length?vis.map(({e,ven,dec})=>{const [cl,tx]=semaforo(ven,dec);const c=colorDe(e);return `<tr class="emp-row" style="--c:${c}">
+    <td class="wrap"><div class="emp-cell">${punto(c)}<div><b>${escH(e.nombre)}</b><div class="note mono">${e.ruc}</div></div></div></td>
+    <td class="num mono">${e.ruc.slice(-1)}</td><td>${ven?escH(fechaLarga(ven)):"—"}</td>
+    <td><span class="chip ${cl} sem-chip"><i class="sem ${cl}"></i>${tx}</span></td>
+    <td><div class="pasos">${htmlPasos(e.ruc,per,true)}</div></td>
+    <td><button class="linkbtn" type="button" data-ctx-ir="${e.ruc}">Trabajar</button></td></tr>`}).join(""):`<tr class="empty-row"><td colspan="6">No hay empresas activas.</td></tr>`;
+  const mas=q("#dashVencMas");mas.hidden=filas.length<=8;mas.textContent=vencTodos?"Ver menos":`Ver las ${filas.length} empresas`;
+  /* alerta: 3 días o menos (o vencidas) sin declarar */
+  const urg=pend.filter(f=>f.ven&&diasHasta(f.ven)<=3);
+  const al=q("#dashAlertaVenc");al.hidden=!urg.length;
+  if(urg.length)al.innerHTML=`<b>${urg.length} empresa(s) con vencimiento en 3 días o menos (${escH(perLabel(per))}):</b> ${urg.map(f=>`${escH(f.e.nombre)} (${escH(semaforo(f.ven,false)[1].toLowerCase())})`).join(", ")}.`;
+}
+
+/* ---- Empresas: dígito y vencimiento ---- */
+function celdasVence(e){
+  const per=CTX.periodo||periodoAnterior();const ven=vencimiento(e.ruc,per);
+  const x=DB.exportaciones.find(z=>z.ruc===e.ruc&&z.periodo===per);const [cl,tx]=semaforo(ven,!!(x&&x.estado==="declarado"));
+  return `<td class="num mono">${/^\d{11}$/.test(e.ruc)?e.ruc.slice(-1):"—"}</td><td>${ven?`${escH(fechaCorta(ven))} <span class="chip ${cl} sem-chip" title="${escH(tx)}"><i class="sem ${cl}"></i></span>`:'<span class="note">—</span>'}</td>`;
+}
+
+/* ---- Tablas SUNAT (sección de consulta) ---- */
+const REFV={tab:"cronograma",anio:"",ruc:""};
+function aniosCronograma(){return [...new Set(REF.cronograma.map(c=>c.periodo.slice(0,4)))].sort()}
+function renderConsulta(){
+  if(!DB.user)return;
+  q("#refV6").hidden=DB.v6;
+  qa("#refTabs button").forEach(b=>b.setAttribute("aria-selected",String(b.dataset.ref===REFV.tab)));
+  for(const [id,t] of [["#refCronograma","cronograma"],["#refCodigos","codigos"],["#refTipos","tipos"],["#refValores","valores"]])q(id).hidden=REFV.tab!==t;
+  if(REFV.tab==="cronograma")renderCronograma();
+  if(REFV.tab==="codigos")q("#refCodigosTablas").innerHTML=[["estado_cp","Estado del comprobante"],["estado_ruc","Estado del contribuyente"],["cond_domicilio","Condición del domicilio"]].map(([t,ti])=>tablaCodigos(t,ti,true)).join("");
+  if(REFV.tab==="tipos")q("#refTiposTablas").innerHTML=tablaCodigos("tipo_cp_consulta","Consulta integrada (tipos que valida)",false)+tablaCodigos("tipo_cp_registro","Registro de compras (más usados)",false)
+    +`<div class="ref-col">${tablaCodigos("tipo_doc_plame","Documento del trabajador (PLAME)",false)}${tablaCodigos("tipo_doc_registro","Documento en registros de ventas y compras",false)}</div>`;
+  if(REFV.tab==="valores")renderValores();
+}
+function tablaCodigos(tabla,titulo,accion){
+  const l=REF.codigos.filter(c=>c.tabla===tabla).sort((a,b)=>String(a.codigo).localeCompare(String(b.codigo),undefined,{numeric:true}));
+  const cl={ok:"ok",alerta:"warn",error:"bad",info:""};
+  return `<section class="panel card ref-tabla"><h2>${escH(titulo)}</h2><div class="scroll"><table><thead><tr><th>Código</th><th>${accion?"Significado":"Descripción"}</th>${accion?"<th>Qué hacer</th>":l.some(c=>c.accion)?"<th>Nota</th>":""}</tr></thead><tbody>
+    ${l.map(c=>`<tr class="${accion?"niv-"+c.nivel:""}"><td class="mono"><b>${escH(c.codigo)}</b></td><td>${accion&&cl[c.nivel]?`<span class="chip ${cl[c.nivel]}">${escH(c.descripcion)}</span>`:escH(c.descripcion)}</td>${accion||l.some(x=>x.accion)?`<td class="wrap">${escH(c.accion||"")}</td>`:""}</tr>`).join("")}</tbody></table></div></section>`;
+}
+function renderCronograma(){
+  const anios=aniosCronograma();
+  if(!REFV.anio||!anios.includes(REFV.anio))REFV.anio=anios.includes(hoyISO().slice(0,4))?hoyISO().slice(0,4):anios[anios.length-1]||hoyISO().slice(0,4);
+  const sa=q("#refAnio");sa.innerHTML=anios.map(a=>`<option>${a}</option>`).join("")||`<option>${REFV.anio}</option>`;sa.value=REFV.anio;
+  q("#refCronTitulo").textContent=`Cronograma de obligaciones mensuales ${REFV.anio}`;
+  const g=grupoRuc(REFV.ruc);
+  q("#refCronCab").innerHTML=`<tr><th>Periodo</th>${GRUPOS_RUC.map(([k,t])=>`<th class="num${k===g?" col-sel":""}">${escH(t)}</th>`).join("")}</tr>`;
+  const hoy=hoyISO();const mesHoy=hoy.slice(0,7);const sig=(()=>{const [y,m]=hoy.split("-").map(Number);const d=new Date(y,m,1);return `${d.getFullYear()}-${p2(d.getMonth()+1)}`})();
+  const filas=[];for(let m=1;m<=12;m++){const per=`${REFV.anio}${p2(m)}`;const r=GRUPOS_RUC.map(([k])=>(REF.cronograma.find(c=>c.periodo===per&&c.grupo===k)||{}).fecha||"");if(r.some(Boolean))filas.push([per,r])}
+  q("#refCronTabla").innerHTML=filas.length?filas.map(([per,r])=>{const ahora=r.some(f=>f&&(f.slice(0,7)===mesHoy||f.slice(0,7)===sig));
+    return `<tr class="${ahora?"crono-ahora":""}"><td><b>${MESES_UI[+per.slice(4)-1]} ${per.slice(0,4)}</b></td>${r.map((f,i)=>`<td class="num${GRUPOS_RUC[i][0]===g?" col-sel":""}${f&&f<hoy?" pasado":""}">${f?escH(fechaCorta(f)):"—"}</td>`).join("")}</tr>`}).join("")
+    :`<tr class="empty-row"><td colspan="8">No hay fechas cargadas para ${REFV.anio}. La administradora las agrega en Configuración → Parámetros SUNAT.</td></tr>`;
+  const res=q("#refRucRes");
+  if(REFV.ruc&&!g){res.hidden=false;res.textContent="Escribe los 11 dígitos del RUC."}
+  else if(g){const e=DB.empresas.find(x=>x.ruc===REFV.ruc);const prox=REF.cronograma.filter(c=>c.grupo===g&&c.fecha>=hoy).sort((a,b)=>a.fecha.localeCompare(b.fecha))[0];
+    res.hidden=false;res.innerHTML=`${e?`<b>${escH(e.nombre)}</b> · `:""}RUC ${escH(REFV.ruc)} termina en <b>${REFV.ruc.slice(-1)}</b>: columna «${escH(nombreGrupo(g))}».${prox?` Próximo vencimiento: periodo <b>${escH(perLabel(prox.periodo).toLowerCase())}</b>, el <b>${escH(fechaLarga(prox.fecha))}</b> (${diasHasta(prox.fecha)===0?"hoy":`en ${diasHasta(prox.fecha)} día(s)`}).`:""}`}
+  else res.hidden=true;
+  /* empresas por grupo */
+  q("#refGrupos").innerHTML=GRUPOS_RUC.filter(([k])=>k!=="BC").map(([k,t])=>{const es=DB.empresas.filter(e=>e.activa&&grupoRuc(e.ruc)===k).sort((a,b)=>a.nombre.localeCompare(b.nombre));
+    const prox=REF.cronograma.filter(c=>c.grupo===k&&c.fecha>=hoy).sort((a,b)=>a.fecha.localeCompare(b.fecha))[0];
+    return `<div class="ref-grupo"><div class="ref-grupo-h"><b>Termina en ${escH(t)}</b><span class="note">${prox?`próximo: ${escH(fechaCorta(prox.fecha))}`:""}</span></div>${es.length?es.map(e=>`<span class="chip muted emp-chip">${punto(colorDe(e))}${escH(e.nombre)}</span>`).join(""):'<span class="note">Sin empresas</span>'}</div>`}).join("");
+}
+function renderValores(){
+  const per=/^\d{6}$/.test(REFV.per||"")?REFV.per:(CTX.periodo||periodoAnterior());REFV.per=per;
+  q("#refValPer").value=mesInput(per);
+  q("#refValNota").textContent=`Valores que la página usa para ${perLabel(per).toLowerCase()}`;
+  const claves=[...new Set(REF.parametros.map(p=>p.clave))];
+  const orden=Object.keys(PARAM_FMT);claves.sort((a,b)=>(orden.indexOf(a)+1||99)-(orden.indexOf(b)+1||99));
+  q("#refValTabla").innerHTML=claves.map(k=>{const f=paramFila(k,per);return `<tr><td>${escH((REF.parametros.find(p=>p.clave===k)||{}).descripcion||k)}</td><td class="num"><b>${f?escH(fmtParam(k,f.valor)):"—"}</b></td>
+    <td class="note wrap">${f?(f.vigente_desde<="2000-12-31"&&!f.vigente_hasta?"vigente":`desde ${escH(fechaLarga(f.vigente_desde).replace(/^\S+ /,""))}${f.vigente_hasta?` hasta ${escH(fechaLarga(f.vigente_hasta).replace(/^\S+ /,""))}`:""}`):"sin valor para este periodo"}</td></tr>`}).join("");
+  const uit=paramVig("uit",per),ded=paramVig("deduccion_5ta_uit",per)||7;
+  q("#refQuintaTitulo").textContent=`Renta de 5ta categoría ${per.slice(0,4)}`;
+  const T=[[0,5,8],[5,20,14],[20,35,17],[35,45,20],[45,null,30]];
+  q("#refQuintaTabla").innerHTML=uit?T.map(([a,b,t])=>`<tr><td>${b==null?`Más de ${a} UIT`:a?`Más de ${a} hasta ${b} UIT`:`Hasta ${b} UIT`}</td><td class="mono">${b==null?`más de S/ ${money(a*uit)}`:`hasta S/ ${money(b*uit)}`}</td><td class="num"><b>${t} %</b></td></tr>`).join(""):`<tr class="empty-row"><td colspan="3">Falta la UIT de ${per.slice(0,4)}.</td></tr>`;
+  q("#refQuintaNota").textContent=uit?`UIT ${per.slice(0,4)}: S/ ${money(uit)}. Deducción fija: ${ded} UIT = S/ ${money(ded*uit)} al año, más hasta 3 UIT por gastos sustentados. Tramos de la Ley del Impuesto a la Renta, art. 53.`:"";
+  q("#refHistTabla").innerHTML=REF.parametros.slice().sort((a,b)=>(orden.indexOf(a.clave)+1||99)-(orden.indexOf(b.clave)+1||99)||b.vigente_desde.localeCompare(a.vigente_desde)).map(p=>`<tr><td>${escH(p.descripcion||p.clave)}</td><td class="num">${escH(fmtParam(p.clave,p.valor))}</td><td class="mono">${escH(p.vigente_desde)}</td><td class="mono">${escH(p.vigente_hasta||"vigente")}</td><td class="note wrap">${escH(p.base_legal||"")}</td></tr>`).join("");
+}
+
+/* ---- Configuración: parámetros SUNAT (solo administradoras) ---- */
+function renderParametros(){
+  if(!DB.user)return;
+  const admin=DB.v6&&DB.admin;
+  q("#paramNota").textContent=!DB.v6?"Ejecuta supabase_actualizacion_v6.sql en Supabase para guardar y actualizar estos valores.":admin?"Eres administradora: los cambios se aplican a todo el equipo.":"Valores que usa todo el equipo.";
+  q("#paramAdmin").hidden=!admin;q("#paramSoloLectura").hidden=!DB.v6||admin;
+  if(!admin)return;
+  const orden=Object.keys(PARAM_FMT);
+  q("#paramTabla").innerHTML=REF.parametros.slice().sort((a,b)=>(orden.indexOf(a.clave)+1||99)-(orden.indexOf(b.clave)+1||99)||b.vigente_desde.localeCompare(a.vigente_desde)).map(p=>`<tr data-param="${p.id}">
+    <td class="wrap">${escH(p.descripcion||p.clave)}<div class="note mono">${escH(p.clave)}</div></td>
+    <td class="num"><input type="number" step="0.01" min="0" value="${escH(p.valor)}" data-pf="valor" style="width:7.5em"></td>
+    <td class="mono">${escH(p.vigente_desde)}</td>
+    <td><input type="date" value="${escH(p.vigente_hasta||"")}" data-pf="vigente_hasta"></td>
+    <td><input type="text" value="${escH(p.base_legal||"")}" data-pf="base_legal" style="width:12em"></td>
+    <td><div class="row" style="gap:8px;flex-wrap:nowrap"><button class="linkbtn" type="button" data-param-guardar="${p.id}">Guardar</button><button class="linkbtn bad" type="button" data-param-quitar="${p.id}">Quitar</button></div></td></tr>`).join("");
+  const claves=[...new Set(REF.parametros.map(p=>p.clave))].sort((a,b)=>(orden.indexOf(a)+1||99)-(orden.indexOf(b)+1||99));
+  const pc=q("#pnClave"),v=pc.value;pc.innerHTML=claves.map(k=>`<option value="${k}">${escH((REF.parametros.find(p=>p.clave===k)||{}).descripcion||k)}</option>`).join("");if(claves.includes(v))pc.value=v;
+  if(!q("#pcAnio").value)q("#pcAnio").value=String(Math.max(+hoyISO().slice(0,4),...aniosCronograma().map(Number)));
+  renderCronoEditor();
+}
+function renderCronoEditor(){
+  const a=q("#pcAnio").value;if(!/^\d{4}$/.test(a))return;
+  q("#pcCab").innerHTML=`<tr><th>Periodo</th>${GRUPOS_RUC.map(([,t])=>`<th>${escH(t)}</th>`).join("")}</tr>`;
+  q("#pcTabla").innerHTML=Array.from({length:12},(_,i)=>{const per=`${a}${p2(i+1)}`;return `<tr><td><b>${MESES_UI[i]} ${a}</b></td>${GRUPOS_RUC.map(([k])=>`<td><input type="date" data-pc="${per}|${k}" value="${escH((REF.cronograma.find(c=>c.periodo===per&&c.grupo===k)||{}).fecha||"")}"></td>`).join("")}</tr>`}).join("");
+}
+async function guardarParametro(id){
+  const tr=q(`tr[data-param="${id}"]`);const p=REF.parametros.find(x=>String(x.id)===String(id));if(!tr||!p)return;
+  const valor=+tr.querySelector('[data-pf="valor"]').value,hasta=tr.querySelector('[data-pf="vigente_hasta"]').value||null,base=tr.querySelector('[data-pf="base_legal"]').value.trim();
+  if(!(valor>=0)){aviso("Escribe un valor válido");return}
+  if(hasta&&hasta<p.vigente_desde){aviso("La fecha «hasta» no puede ser anterior a «desde»");return}
+  const {data,error}=await sb.from("sunat_parametros").update({valor,vigente_hasta:hasta,base_legal:base}).eq("id",id).select();
+  if(error){aviso(mensajeError(error));return}
+  if(!data||!data.length){aviso("No se guardó: solo las administradoras pueden cambiar los parámetros");return}
+  Object.assign(p,data[0]);aviso("Valor guardado");refrescarV8();
+}
+async function quitarParametro(id){
+  const p=REF.parametros.find(x=>String(x.id)===String(id));if(!p)return;
+  if(!await confirmar("Quitar valor",`Se quitará «${p.descripcion||p.clave}» = ${fmtParam(p.clave,p.valor)} (desde ${p.vigente_desde}). Esta acción no se puede deshacer.`,"Quitar"))return;
+  const {data,error}=await sb.from("sunat_parametros").delete().eq("id",id).select();
+  if(error){aviso(mensajeError(error));return}
+  if(!data||!data.length){aviso("No se quitó: solo las administradoras pueden cambiar los parámetros");return}
+  REF.parametros.splice(REF.parametros.indexOf(p),1);aviso("Valor quitado");refrescarV8();
+}
+async function agregarParametro(ev){
+  ev.preventDefault();
+  const clave=q("#pnClave").value,valor=+q("#pnValor").value,desde=q("#pnDesde").value,base=q("#pnBase").value.trim();
+  if(!clave||!(q("#pnValor").value!==""&&valor>=0)||!/^\d{4}-\d{2}-\d{2}$/.test(desde)){aviso("Completa el concepto, el valor y la fecha «desde»");return}
+  if(REF.parametros.some(p=>p.clave===clave&&p.vigente_desde===desde)){aviso("Ya hay un valor de ese concepto desde esa fecha: cámbialo en la tabla");return}
+  const desc=(REF.parametros.find(p=>p.clave===clave)||{}).descripcion||clave;
+  /* el valor anterior sin fecha de término se cierra el día previo */
+  const ant=REF.parametros.filter(p=>p.clave===clave&&p.vigente_desde<desde&&(!p.vigente_hasta||p.vigente_hasta>=desde));
+  const [y,m,d]=desde.split("-").map(Number);const prev=new Date(Date.UTC(y,m-1,d-1)).toISOString().slice(0,10);
+  const {data,error}=await sb.from("sunat_parametros").insert({clave,valor,descripcion:desc,vigente_desde:desde,base_legal:base}).select();
+  if(error){aviso(mensajeError(error));return}
+  if(!data||!data.length){aviso("No se guardó: solo las administradoras pueden cambiar los parámetros");return}
+  REF.parametros.push(data[0]);
+  for(const a of ant){const r=await sb.from("sunat_parametros").update({vigente_hasta:prev}).eq("id",a.id).select();if(!r.error&&r.data&&r.data[0])Object.assign(a,r.data[0])}
+  q("#paramForm").reset();aviso(`${desc}: ${fmtParam(clave,valor)} desde ${desde}`);refrescarV8();
+}
+async function guardarCronograma(){
+  const filas=qa("[data-pc]").map(i=>{const [periodo,grupo]=i.dataset.pc.split("|");return {periodo,grupo,fecha:i.value}}).filter(x=>x.fecha);
+  if(!filas.length){aviso("Escribe al menos una fecha");return}
+  const malos=filas.filter(x=>{const [y,m]=[+x.periodo.slice(0,4),+x.periodo.slice(4)];const lim=`${m===12?y+1:y}-${p2(m===12?1:m+1)}-01`;return x.fecha<lim});
+  if(malos.length&&!await confirmar("Revisar fechas",`${malos.length} fecha(s) caen dentro del mismo mes del periodo (lo normal es que venzan el mes siguiente). ¿Guardar de todos modos?`,"Guardar"))return;
+  const b=q("#pcGuardar");b.disabled=true;
+  const {data,error}=await sb.from("sunat_cronograma").upsert(filas,{onConflict:"periodo,grupo"}).select();
+  b.disabled=false;
+  if(error){aviso(mensajeError(error));return}
+  if(!data||!data.length){aviso("No se guardó: solo las administradoras pueden cambiar el cronograma");return}
+  for(const f of data){const i=REF.cronograma.findIndex(c=>c.periodo===f.periodo&&c.grupo===f.grupo);if(i>=0)REF.cronograma[i]=f;else REF.cronograma.push(f)}
+  aviso(`Cronograma guardado: ${data.length} fecha(s)`);refrescarV8();
+}
+
+/* ---- Recomendaciones que salen de las tablas SUNAT ---- */
+function recomendacionesSunat(ruc,periodo,o,add){
+  const ven=vencimiento(ruc,periodo);const x=DB.exportaciones.find(z=>z.ruc===ruc&&z.periodo===periodo);
+  if(ven&&!(x&&x.estado==="declarado")){const d=diasHasta(ven);
+    if(d<0&&d>=-60)add("bad","Plazo vencido",`El periodo venció el ${fechaLarga(ven)} (RUC terminado en ${ruc.slice(-1)}). Si ya se declaró, márcalo como «Declarado» en el Historial.`);
+    else if(d>=0&&d<=7)add(d<=3?"bad":"warn","Vencimiento cercano",`Vence el ${fechaLarga(ven)} (${d===0?"hoy":`en ${d} día${d===1?"":"s"}`}), según el cronograma SUNAT para RUC terminado en ${ruc.slice(-1)}.`)}
+  if(!o||o.ruc!==ruc||o.periodo!==periodo||!o.trab)return;
+  const rmv=paramVig("rmv",periodo),pct=paramVig("asig_familiar_pct",periodo);
+  if(rmv){
+    const bajos=o.trab.filter(t=>!t.cc&&t.sueldo>0&&t.jornadaProm>=4&&t.sueldo<rmv-0.005);
+    if(bajos.length)add("warn","Remuneración menor a la RMV",`La RMV vigente en ${perLabel(periodo).toLowerCase()} es S/ ${money(rmv)}. Revisa si estos trabajadores tienen jornada completa (con jornada de menos de 4 horas diarias puede ser proporcional).`,bajos.map(t=>`${t.nombre}: S/ ${money(t.sueldo)}`));
+    if(pct){const esp=Math.round(rmv*pct)/100;const dif=o.trab.filter(t=>t.asig>0&&Math.abs(t.asig-esp)>0.5);
+      if(dif.length)add("warn","Asignación familiar distinta al 10 % de la RMV",`En ${perLabel(periodo).toLowerCase()} corresponde S/ ${money(esp)} (${pct} % de S/ ${money(rmv)}). Si se pagó proporcional por días, puedes ignorar este aviso.`,dif.map(t=>`${t.nombre}: S/ ${money(t.asig)}`))}
+  }
+}
+
+/* ---- Validación SUNAT: panel lateral de detalle ---- */
+function abrirCpe(i){
+  const it=(VAL.vista||[])[i];if(!it)return;const {f,r,p}=it;
+  const [cl,tx]=RES_CHIP[r.resultado];
+  q("#dlgCpeEyebrow").textContent=`${VAL.tab==="ventas"?"Venta":"Compra"} · ${f.corr||"fila "+f.fila}`;
+  q("#dlgCpeTitulo").textContent=`${f.tipo} ${f.serie}-${f.numero}`;
+  const est=(tabla,cod,mapa,etq)=>{const c=cod==null||cod===""?null:codigoRef(tabla,cod);const okv={estado_cp:["1","3"],estado_ruc:["00"],cond_domicilio:["00"]}[tabla];
+    return `<tr><th>${etq}</th><td>${cod==null||cod===""?'<span class="note">sin consultar</span>':`<span class="chip ${okv.includes(String(cod))?"ok":"bad"}">${escH(mapa[cod]||cod)}</span> <span class="note mono">código ${escH(cod)}</span>${c&&c.accion&&!okv.includes(String(cod))?`<div class="note">${escH(c.accion)}</div>`:""}`}</td></tr>`};
+  const diags=diagnosticos(r).filter(k=>r.resultado!=="valido");
+  q("#dlgCpeCuerpo").innerHTML=`<div class="row" style="gap:6px"><span class="chip ${cl}">${tx}</span>${r.validadoEn?`<span class="note">consultado ${escH(fechaHora(r.validadoEn))}</span>`:""}</div>
+    <table class="kv-tbl"><tbody>
+      <tr><th>Tipo</th><td>${escH(f.tipo)} · ${escH(TIPO_CP[f.tipo]||"otro")}</td></tr>
+      <tr><th>Emisión</th><td class="mono">${escH(f.fecha||"—")}</td></tr>
+      <tr><th>${VAL.tab==="ventas"?"Cliente":"Proveedor"}</th><td>${escH(f.nombre||"—")}<div class="note mono">${escH(f.doc||"")}</div></td></tr>
+      <tr><th>RUC emisor</th><td class="mono">${escH(p.emisor||"—")}</td></tr>
+      <tr><th>Importe</th><td class="mono">${money(f.total)}${p.convertido?` <span class="note">T.C. ${escH(f.tc)}</span>`:""}</td></tr>
+      ${est("estado_cp",r.estadoCp,CP_TXT,"Estado del comprobante")}${est("estado_ruc",r.estadoRuc,RUC_TXT,"Estado del contribuyente")}${est("cond_domicilio",r.condDomiRuc,DOM_TXT,"Condición del domicilio")}
+    </tbody></table>
+    ${diags.map(k=>{const D=DIAG_INFO[k];return `<article class="alerta alerta-${D.nivel}"><div class="alerta-head"><b>${escH(D.titulo)}</b></div><p>${escH(D.porque)}</p><p class="note"><b>Qué hacer:</b> ${escH(D.accion)}</p></article>`}).join("")}
+    ${r.detalle&&r.resultado!=="valido"?`<p class="note"><b>Detalle:</b> ${escH(r.detalle)}</p>`:""}
+    ${(r.observaciones||[]).length?`<p class="note"><b>Observaciones de SUNAT:</b> ${escH(r.observaciones.join(" · "))}</p>`:""}`;
+  q("#dlgCpe").showModal();
+}
+
+/* ---- Carga desde Supabase y refresco general ---- */
+async function cargarV8(){
+  try{
+    const [pa,cr,co,fl,ad]=await Promise.all([traerTodo("sunat_parametros","*","id"),traerTodo("sunat_cronograma","*","periodo"),traerTodo("sunat_codigos","*","tabla"),traerTodo("flujo_mensual","*","periodo"),
+      sb.from("administradores").select("usuario_id").eq("usuario_id",DB.user.id)]);
+    if(ad.error)throw ad.error;
+    const fecha=v=>v?String(v).slice(0,10):null;
+    REF.parametros=pa.length?pa.map(p=>({...p,valor:+p.valor,vigente_desde:fecha(p.vigente_desde),vigente_hasta:fecha(p.vigente_hasta)})):REF_BASE.parametros.slice();
+    REF.cronograma=cr.length?cr.map(c=>({...c,fecha:fecha(c.fecha)})):REF_BASE.cronograma.slice();
+    REF.codigos=co.length?co:REF_BASE.codigos.slice();
+    FLUJO.filas=fl;DB.admin=(ad.data||[]).length>0;DB.v6=true;
+  }catch(err){
+    if(/does not exist|schema cache|Could not find the table|relation/i.test(String(err&&err.message))){DB.v6=false;DB.admin=false}else throw err;
+  }
+}
+function refrescarV8(){renderCtx();renderVencimientos();renderEmpresas();renderConsulta();renderParametros();renderNotas()}
+function enlazarV8(){
+  q("#ctxEmpresa").addEventListener("change",e=>ctxDesde({ruc:e.target.value},"barra"));
+  q("#ctxPeriodo").addEventListener("change",e=>{const v=e.target.value;if(/^\d{4}-\d{2}$/.test(v))ctxDesde({periodo:v.replace("-","")},"barra")});
+  q("#ctxBar").addEventListener("click",e=>{if(e.target.closest("#ctxUsarCargado")){const a=q("#ctxAviso");ctxDesde({ruc:a.dataset.ruc,periodo:a.dataset.periodo},CTX.sec)}});
+  q("#sunatEmpresa").addEventListener("change",()=>ctxDesde({ruc:VAL.ruc,periodo:VAL.periodo},"sunat"));
+  q("#sunatPeriodo").addEventListener("change",()=>ctxDesde({ruc:VAL.ruc,periodo:VAL.periodo},"sunat"));
+  q("#notaEmpresa").addEventListener("change",()=>ctxDesde({ruc:NOTAS.ruc,periodo:NOTAS.periodo},"notas"));
+  q("#notaPeriodo").addEventListener("change",()=>ctxDesde({ruc:NOTAS.ruc,periodo:NOTAS.periodo},"notas"));
+  ["#dashMes","#dashAnio"].forEach(s=>q(s).addEventListener("change",()=>{ctxDesde({periodo:periodoPanel()},"panel");renderVencimientos()}));
+  q("#dashVencMas").addEventListener("click",()=>{vencTodos=!vencTodos;renderVencimientos()});
+  q("#refTabs").addEventListener("click",e=>{const b=e.target.closest("button[data-ref]");if(b){REFV.tab=b.dataset.ref;renderConsulta()}});
+  q("#refAnio").addEventListener("change",e=>{REFV.anio=e.target.value;renderCronograma()});
+  q("#refRuc").addEventListener("input",e=>{e.target.value=e.target.value.replace(/\D/g,"").slice(0,11);REFV.ruc=e.target.value;renderCronograma()});
+  q("#refValPer").addEventListener("change",e=>{if(/^\d{4}-\d{2}$/.test(e.target.value)){REFV.per=e.target.value.replace("-","");renderValores()}});
+  q("#paramForm").addEventListener("submit",agregarParametro);
+  q("#pcCargar").addEventListener("click",renderCronoEditor);
+  q("#pcGuardar").addEventListener("click",guardarCronograma);
+  document.addEventListener("click",e=>{
+    const pi=e.target.closest("[data-paso-ir]");if(pi){if(pi.dataset.pasoRuc&&pi.dataset.pasoRuc!==CTX.ruc)ctxDesde({ruc:pi.dataset.pasoRuc,periodo:periodoPanel()},"panel");irA(pi.dataset.pasoIr);return}
+    const ci=e.target.closest("[data-ctx-ir]");if(ci){ctxDesde({ruc:ci.dataset.ctxIr,periodo:periodoPanel()},"panel");irA(ENGINE&&ENGINE.estado().cargado?"sunat":"exportar");return}
+    const pg=e.target.closest("[data-param-guardar]");if(pg){guardarParametro(pg.dataset.paramGuardar);return}
+    const pq=e.target.closest("[data-param-quitar]");if(pq){quitarParametro(pq.dataset.paramQuitar);return}
+    const cp=e.target.closest("[data-cpe]");if(cp&&!e.target.closest("a")){abrirCpe(+cp.dataset.cpe);return}
+  });
+  q("#sunatTabla").addEventListener("keydown",e=>{if(e.key==="Enter"){const tr=e.target.closest("tr[data-cpe]");if(tr){e.preventDefault();abrirCpe(+tr.dataset.cpe)}}});
+}
+
 /* ---------- 9. Configuración ---------- */
 function aplicarTema(){const t=prefs().tema||"auto";if(t==="auto")document.documentElement.removeAttribute("data-theme");else document.documentElement.dataset.theme=t;q("#cfgTema").value=t}
 async function copiaSeguridad(){
@@ -2917,7 +3303,8 @@ async function copiaSeguridad(){
     const [val,sug]=DB.v3?await Promise.all([traerTodo("validaciones_cpe","*","id"),traerTodo("sugerencias","*","id")]):[[],[]];
     const notas=DB.v4?await traerTodo("notas_periodo","*","id"):[];
     const vcomp=DB.v5?await traerTodo("validaciones_compras","*","id"):[];
-    descargar(new Blob([JSON.stringify({generado:new Date().toISOString(),version:APP_VERSION,empresas:emp,configuracion_empresa:cfg,ajustes_periodo:aj,exportaciones:exp,codigos_plame:cod,validaciones_cpe:val,sugerencias:sug,notas_periodo:notas,validaciones_compras:vcomp},null,2)],{type:"application/json"}),`copia_inorder_plame_${new Date().toISOString().slice(0,10)}.json`);
+    const [spar,scro,scod,flu]=DB.v6?await Promise.all([traerTodo("sunat_parametros","*","id"),traerTodo("sunat_cronograma","*","periodo"),traerTodo("sunat_codigos","*","tabla"),traerTodo("flujo_mensual","*","periodo")]):[[],[],[],[]];
+    descargar(new Blob([JSON.stringify({generado:new Date().toISOString(),version:APP_VERSION,empresas:emp,configuracion_empresa:cfg,ajustes_periodo:aj,exportaciones:exp,codigos_plame:cod,validaciones_cpe:val,sugerencias:sug,notas_periodo:notas,validaciones_compras:vcomp,sunat_parametros:spar,sunat_cronograma:scro,sunat_codigos:scod,flujo_mensual:flu},null,2)],{type:"application/json"}),`copia_inorder_plame_${new Date().toISOString().slice(0,10)}.json`);
     aviso("Copia de seguridad descargada");
   }catch(err){aviso(mensajeError(err))}
 }
@@ -2940,6 +3327,8 @@ function irA(sec){
   q("#sidebar").classList.remove("open");q("#menuToggle").setAttribute("aria-expanded","false");
   if(location.hash!=="#"+sec)history.replaceState(null,"","#"+sec);
   if(sec==="notas")renderNotas();if(sec==="sunat")renderSunat();if(sec==="compras")renderCompras();
+  if(sec==="consulta")renderConsulta();if(sec==="config")renderParametros();
+  CTX.sec=sec;renderCtx();
   window.scrollTo(0,0);
 }
 function mostrarLogin(msg,tipo){
@@ -2976,12 +3365,14 @@ async function entrar(session){
     /* Versión 5: historial del Registro de Compras (sin los resultados, que se leen al abrir cada uno) */
     try{RC.historial=(await traerTodo("validaciones_compras","id,ruc_empresa,razon_social,periodo,archivo_excel,archivo_txt,cargado_excel_en,cargado_txt_en,tolerancia,resumen,usuario_id,usuario_email,creado_en","id")).sort((a,b)=>String(b.creado_en).localeCompare(String(a.creado_en)));DB.v5=true}
     catch(err){if(/does not exist|schema cache|Could not find the table/i.test(String(err&&err.message)))DB.v5=false;else throw err}
+    /* Versión 8: tablas SUNAT, administradoras y flujo del mes */
+    await cargarV8();
     DB.empresas.splice(0,DB.empresas.length,...emp.map(empDeFila));
     DB.exportaciones=exp;
     const saved={ruc:prefs().ruc,settingsBy:{},over:{},rh:{}};
     for(const c of cfg){saved.settingsBy[c.ruc]=c.ajustes;snap.cfg[c.ruc]=JSON.stringify(c.ajustes)}
     for(const a of aj){const k=`${a.ruc}-${a.periodo}`;if(a.correcciones!=null)saved.over[k]=a.correcciones;if(a.recibos!=null)saved.rh[k]=a.recibos;snap.per[k]=JSON.stringify({o:a.correcciones??null,r:a.recibos??null})}
-    if(!ENGINE)ENGINE=startEngine({empresas:DB.empresas,codigos:DB.codigos,saved,onSave:S=>{setPref("ruc",S.ruc);programarGuardado(S)},onNewEmpresa:altaDesdeExcel,onExport:registrarExportacion,onEmpresa:alCambiarEmpresa,onWorkbook:(wb,f,emp,per)=>cargarLibroValidacion(wb,f,emp,per)});
+    if(!ENGINE)ENGINE=startEngine({empresas:DB.empresas,codigos:DB.codigos,saved,onSave:S=>{setPref("ruc",S.ruc);programarGuardado(S)},onNewEmpresa:altaDesdeExcel,onExport:registrarExportacion,onEmpresa:alCambiarEmpresa,onWorkbook:(wb,f,emp,per)=>{const n=cargarLibroValidacion(wb,f,emp,per);if(emp&&per){const pr=`${per.y}${p2(per.m)}`;ctxDesde({ruc:emp.ruc,periodo:pr},"archivo");marcarPaso(emp.ruc,pr,1,"listo",`Liquidación ${f}`)}return n}});
   }catch(err){
     DB.user=null;await sb.auth.signOut().catch(()=>{});
     mostrarLogin("Ingresaste, pero no se pudo leer la base de datos: "+mensajeError(err));return;
@@ -2992,6 +3383,9 @@ async function entrar(session){
   q("#boot").hidden=true;q("#app").hidden=false;
   renderPanel();renderEmpresas();renderFiltrosHistorial();renderHistorial();renderFiltrosCodigos();renderCodigos();renderSunat();renderSugerencias();renderNotas();renderCompras();
   ENGINE.empresasCambiaron();
+  ctxIniciar();renderConsulta();renderParametros();renderVencimientos();
+  {const per=periodoPanel();const urg=DB.empresas.filter(e=>{if(!e.activa)return false;const v=vencimiento(e.ruc,per);const x=DB.exportaciones.find(z=>z.ruc===e.ruc&&z.periodo===per);return v&&diasHasta(v)<=3&&diasHasta(v)>=-15&&!(x&&x.estado==="declarado")});
+   if(urg.length)setTimeout(()=>aviso(`Atención: ${urg.length} empresa(s) vencen en 3 días o menos (${perLabel(per)}). Revisa «Próximos vencimientos» en el Panel.`),600)}
   irA(location.hash.slice(1)||"panel");
   ultimaActividad=Date.now();
 }
@@ -3112,6 +3506,7 @@ function enlazarEventos(){
   q("#cfgInact").addEventListener("change",e=>setPref("inactividad",+e.target.value));
   q("#cfgBackup").addEventListener("click",copiaSeguridad);
   q("#pwForm").addEventListener("submit",cambiarClave);
+  enlazarV8();
 }
 async function iniciar(){
   aplicarTema();enlazarEventos();vigilarInactividad();

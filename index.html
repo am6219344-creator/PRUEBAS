@@ -101,6 +101,8 @@
       <div class="nav-group" aria-hidden="true">Comprobantes</div>
       <button data-sec="sunat"><svg viewBox="0 0 24 24"><path d="M12 3 4 6v6c0 4.5 3.4 8.3 8 9 4.6-.7 8-4.5 8-9V6z"/><path d="m8.5 12 2.5 2.5 4.5-5"/></svg>Validación SUNAT</button>
       <button data-sec="compras"><svg viewBox="0 0 24 24"><path d="M6 3h9l5 5v13H6z"/><path d="M15 3v5h5"/><path d="M9 13h3m-3 4h6"/><path d="m14 12 1.5 1.5L18 11"/></svg>Registro de Compras</button>
+      <div class="nav-group" aria-hidden="true">Consulta</div>
+      <button data-sec="consulta"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18M9 9v11M15 9v11"/></svg>Tablas SUNAT</button>
       <div class="nav-group" aria-hidden="true">Gestión</div>
       <button data-sec="empresas"><svg viewBox="0 0 24 24"><path d="M4 21V5a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v16"/><path d="M16 9h2a2 2 0 0 1 2 2v10"/><path d="M3 21h18M8 7h4M8 11h4M8 15h4"/></svg>Empresas</button>
       <button data-sec="notas"><svg viewBox="0 0 24 24"><path d="M9 18h6M10 21h4"/><path d="M12 3a6 6 0 0 0-3.5 10.9c.6.4 1 1.1 1 1.9V16h5v-.2c0-.8.4-1.5 1-1.9A6 6 0 0 0 12 3z"/></svg>Comentarios y recomendaciones</button>
@@ -118,6 +120,14 @@
     <div class="alertbox banner" id="bannerV2" hidden>
       <b>Falta un paso para activar los colores y los códigos PDT PLAME por empresa:</b> ejecuta el archivo
       <span class="mono">supabase_actualizacion_v2.sql</span> en Supabase → SQL Editor y vuelve a ingresar. Mientras tanto, todo lo demás funciona con normalidad.
+    </div>
+
+    <!-- ---------- BARRA COMÚN: EMPRESA Y PERIODO ---------- -->
+    <div class="ctx-bar" id="ctxBar" role="region" aria-label="Empresa y periodo de trabajo">
+      <label class="ctx-f ctx-emp"><span>Empresa</span><select id="ctxEmpresa"></select></label>
+      <label class="ctx-f ctx-per"><span>Periodo</span><input type="month" id="ctxPeriodo"></label>
+      <div class="ctx-f ctx-info"><span>Vence</span><b id="ctxVence">—</b></div>
+      <div class="ctx-f ctx-info ctx-pasos-f"><span>Avance del mes</span><div class="pasos" id="ctxPasos"></div></div>
     </div>
 
     <!-- ---------- PANEL PRINCIPAL ---------- -->
@@ -172,7 +182,19 @@
 <g class="il-s"><rect x="18" y="22" width="22" height="4" rx="1.5"/><rect x="18" y="30" width="16" height="4" rx="1.5"/><rect x="18" y="38" width="20" height="4" rx="1.5"/></g>
 <circle class="il-a" cx="52" cy="50" r="14"/><path d="M52 42v8l5 3" fill="none" stroke="#fff" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span class="mod-txt"><span class="eyebrow">Planillas</span><b>Historial</b><span>Exportaciones anteriores por empresa y periodo, con sus totales.</span></span><span class="mod-ir" aria-hidden="true">→</span></button>
       </section>
+      <div class="alertbox bad venc-alerta" id="dashAlertaVenc" role="alert" hidden></div>
       <section class="panel kpis" id="dashKpis"></section>
+      <section class="panel card" id="dashVenc">
+        <div class="card-head">
+          <div><h2>Próximos vencimientos</h2><p class="note" style="margin:2px 0 0" id="dashVencNote"></p></div>
+          <div class="sem-leyenda" aria-label="Semáforo"><span><i class="sem ok"></i>Más de 7 días</span><span><i class="sem warn"></i>4 a 7 días</span><span><i class="sem bad"></i>3 días o menos</span></div>
+        </div>
+        <div class="scroll"><table class="venc-tbl">
+          <thead><tr><th>Empresa</th><th class="num">Dígito</th><th>Vence</th><th>Plazo</th><th>Avance del mes</th><th></th></tr></thead>
+          <tbody id="dashVencTabla"></tbody>
+        </table></div>
+        <button class="linkbtn" type="button" id="dashVencMas" hidden></button>
+      </section>
       <div class="dash-grid">
         <section class="panel card">
           <div class="card-head">
@@ -320,7 +342,7 @@
         <span class="note" id="empConteo"></span>
       </div>
       <div class="scroll"><table>
-        <thead><tr><th>RUC</th><th>Razón social</th><th>Alias</th><th class="num">L–V (h)</th><th class="num">Sáb. (h)</th><th>Reglas</th><th class="num" title="Códigos PDT PLAME propios">Códigos</th><th>Estado</th><th></th></tr></thead>
+        <thead><tr><th>RUC</th><th class="num" title="Último dígito del RUC">Dígito</th><th id="empVenceTh" title="Vencimiento del periodo de la barra">Vence</th><th>Razón social</th><th>Alias</th><th class="num">L–V (h)</th><th class="num">Sáb. (h)</th><th>Reglas</th><th class="num" title="Códigos PDT PLAME propios">Códigos</th><th>Estado</th><th></th></tr></thead>
         <tbody id="empTabla"></tbody>
       </table></div>
     </section>
@@ -410,7 +432,7 @@
         <div>
           <div class="eyebrow">2 · Empresa y periodo</div>
           <label class="f">Empresa (emisora de las ventas)<select id="sunatEmpresa"></select></label>
-          <label class="f">Periodo<input type="month" id="sunatPeriodo" style="width:11em"></label>
+          <label class="f">Periodo<input type="month" id="sunatPeriodo" class="in-mes"></label>
           <p class="note" style="margin:0">Si cargas la liquidación en «Exportar PLAME», también aparece aquí automáticamente.</p>
         </div>
       </section>
@@ -483,8 +505,8 @@
             <button class="btn ghost sm" id="sunatExcel" type="button">Descargar Excel</button>
           </div>
         </div>
-        <div class="scroll"><table>
-          <thead><tr><th>Correlativo</th><th>Emisión</th><th>Tipo</th><th>Comprobante</th><th>RUC emisor</th><th id="sunatCabeceraDoc">Cliente</th><th class="num">Importe</th><th>Estado comprobante</th><th>Estado contribuyente</th><th>Condición domicilio</th><th>Resultado</th><th>Validado</th></tr></thead>
+        <div class="scroll tabla-fija"><table class="cpe-tbl">
+          <thead><tr><th class="sticky-c">Comprobante</th><th>Emisión</th><th id="sunatCabeceraDoc">Cliente</th><th class="num">Importe</th><th title="Estado del comprobante · contribuyente · domicilio">SUNAT</th><th>Resultado</th><th><span class="sr-only">Detalle</span></th></tr></thead>
           <tbody id="sunatTabla"></tbody>
         </table></div>
         <p class="note" style="margin:0">Ventas: el emisor es la empresa elegida. Compras: el emisor es el proveedor. SUNAT solo valida facturas, boletas, liquidaciones de compra, notas de crédito y débito y recibos por honorarios; los demás tipos se marcan como «No validables». Las notas de crédito se consultan con el importe en positivo y los importes en moneda extranjera se convierten con el tipo de cambio del registro.</p>
@@ -543,7 +565,7 @@
         </div>
         <div class="row">
           <label class="f">Empresa<select id="notaEmpresa" style="max-width:260px"></select></label>
-          <label class="f">Periodo<input type="month" id="notaPeriodo" style="width:11em"></label>
+          <label class="f">Periodo<input type="month" id="notaPeriodo" class="in-mes"></label>
           <button class="btn ghost sm" type="button" id="notaUsarActual" style="align-self:flex-end">Usar lo cargado</button>
         </div>
       </header>
@@ -710,6 +732,73 @@
       </table></div>
     </section>
 
+
+    <!-- ---------- TABLAS SUNAT (consulta) ---------- -->
+    <section class="section" id="sec-consulta" hidden>
+      <header class="page-head con-spot">
+        <div class="head-spot"><svg class="spot" viewBox="0 0 72 72" aria-hidden="true"><rect class="il-w il-l" x="6" y="10" width="44" height="50" rx="4"/><rect class="il-a" x="6" y="10" width="44" height="10" rx="4"/>
+<g class="il-s"><rect x="11" y="25" width="10" height="6" rx="1"/><rect x="24" y="25" width="10" height="6" rx="1"/><rect x="37" y="25" width="9" height="6" rx="1"/><rect x="11" y="35" width="10" height="6" rx="1"/><rect x="24" y="35" width="10" height="6" rx="1"/><rect x="37" y="35" width="9" height="6" rx="1"/><rect x="11" y="45" width="10" height="6" rx="1"/><rect x="24" y="45" width="10" height="6" rx="1"/></g>
+<circle class="il-o" cx="54" cy="50" r="13"/><path d="M48 50h12M54 44v12" stroke="#fff" stroke-width="0" fill="none"/><path d="M49 44h10v12H49z" fill="none" stroke="#fff" stroke-width="2"/><path d="M49 48h10M53 44v12" stroke="#fff" stroke-width="2"/></svg></div>
+        <div>
+          <div class="eyebrow">Consulta</div>
+          <h1>Tablas SUNAT</h1>
+          <div class="sub">Cronograma de vencimientos, códigos de la consulta integrada, tipos de comprobante y valores vigentes por periodo</div>
+        </div>
+      </header>
+      <div class="alertbox" id="refV6" hidden>Se muestran los valores incluidos en la página. Para guardarlos en tu base de datos y poder actualizarlos sin tocar el código, ejecuta <span class="mono">supabase_actualizacion_v6.sql</span> en Supabase → SQL Editor.</div>
+      <nav class="tabs" id="refTabs" role="tablist">
+        <button role="tab" data-ref="cronograma" aria-selected="true">Cronograma</button>
+        <button role="tab" data-ref="codigos" aria-selected="false">Consulta integrada</button>
+        <button role="tab" data-ref="tipos" aria-selected="false">Comprobantes y documentos</button>
+        <button role="tab" data-ref="valores" aria-selected="false">Valores y tasas</button>
+      </nav>
+      <div id="refCronograma" class="ref-vista">
+        <section class="panel card">
+          <div class="card-head">
+            <div><h2 id="refCronTitulo">Cronograma de obligaciones mensuales</h2><p class="note" style="margin:2px 0 0">PDT PLAME, Formulario 621 y demás obligaciones mensuales: el periodo se declara el mes siguiente, según el último dígito del RUC.</p></div>
+            <div class="row" style="gap:10px">
+              <label class="f">Año<select id="refAnio"></select></label>
+              <label class="f">Buscar por RUC<input type="search" id="refRuc" inputmode="numeric" maxlength="11" placeholder="20608947559" style="width:12em"></label>
+            </div>
+          </div>
+          <p class="ref-ruc-res" id="refRucRes" hidden></p>
+          <div class="scroll"><table class="ref-crono"><thead id="refCronCab"></thead><tbody id="refCronTabla"></tbody></table></div>
+          <p class="note" style="margin:0">En naranja: los periodos que vencen este mes o el siguiente. Si tu domicilio está en una zona declarada en emergencia, revisa tu cronograma personalizado en SUNAT: puede haber prórroga. Fuente: SUNAT, Cronograma de obligaciones mensuales (Anexo I, R.S. 281-2022/SUNAT).</p>
+        </section>
+        <section class="panel card">
+          <h2>Tus empresas por último dígito del RUC</h2>
+          <div class="ref-grupos" id="refGrupos"></div>
+        </section>
+      </div>
+      <div id="refCodigos" class="ref-vista" hidden>
+        <div class="ref-3" id="refCodigosTablas"></div>
+        <p class="note" style="margin:0">Fuente: SUNAT, Manual de Consulta Integrada de Comprobante de Pago por Servicio Web v2.0. La columna «Qué hacer» es el criterio de trabajo del equipo.</p>
+      </div>
+      <div id="refTipos" class="ref-vista" hidden>
+        <div class="ref-3" id="refTiposTablas"></div>
+        <p class="note" style="margin:0">Fuentes: SUNAT, Manual de Consulta Integrada v2.0; R.S. 025-2019/SUNAT (PLAME, tabla 3); R.S. 112-2021/SUNAT (registro de ventas, tabla 1); Tabla 10 del PLE.</p>
+      </div>
+      <div id="refValores" class="ref-vista" hidden>
+        <div class="ref-2">
+          <section class="panel card">
+            <div class="card-head"><div><h2>Valores vigentes</h2><p class="note" style="margin:2px 0 0" id="refValNota"></p></div>
+              <label class="f">Para el periodo<input type="month" id="refValPer" class="in-mes"></label></div>
+            <div class="scroll"><table><thead><tr><th>Concepto</th><th class="num">Valor</th><th>Vigencia</th></tr></thead><tbody id="refValTabla"></tbody></table></div>
+          </section>
+          <section class="panel card">
+            <h2 id="refQuintaTitulo">Renta de 5ta categoría</h2>
+            <div class="scroll"><table><thead><tr><th>Tramo</th><th>Renta neta anual</th><th class="num">Tasa</th></tr></thead><tbody id="refQuintaTabla"></tbody></table></div>
+            <p class="note" style="margin:0" id="refQuintaNota"></p>
+          </section>
+        </div>
+        <section class="panel card">
+          <h2>Historial de valores</h2>
+          <div class="scroll"><table><thead><tr><th>Concepto</th><th class="num">Valor</th><th>Desde</th><th>Hasta</th><th>Base legal</th></tr></thead><tbody id="refHistTabla"></tbody></table></div>
+          <p class="note" style="margin:0">Cada cálculo de la página usa el valor vigente en el periodo de la planilla, no el de hoy. La administradora los actualiza en Configuración → Parámetros SUNAT.</p>
+        </section>
+      </div>
+    </section>
+
     <!-- ---------- CONFIGURACIÓN ---------- -->
     <section class="section" id="sec-config" hidden>
       <header class="page-head con-spot">
@@ -738,6 +827,29 @@
           <p class="note" style="margin:0">JPG, PNG o WEBP de hasta 10 MB; se reduce a 1920 px antes de subirla. Ideal: horizontal, 1600 × 1000 px o más. La imagen es <b>pública</b> (se ve antes de iniciar sesión): no uses documentos ni datos de clientes.</p>
           <div class="alertbox" id="portadaSql" hidden>Para guardar la portada ejecuta <span class="mono">supabase_actualizacion_v5.sql</span> en Supabase → SQL Editor (si ya lo ejecutaste, ejecútalo otra vez: crea el espacio para la imagen sin tocar tus datos).</div>
           <p class="creditos-fotos">Fotografías de la página: <a href="https://unsplash.com" target="_blank" rel="noopener">Unsplash</a> (licencia libre) · Kieran Proctor, Barbara Zandoval, tommao wang, Spl Interiors, FIN, Wesley Tingey, Viktor Talashuk, Kelly Sikkema, Towfiqu barbhuiya, Vitaly Gariev, Heather Green, Matúš Gocman. Si no hay internet se muestran las ilustraciones.</p>
+        </section>
+        <section class="panel card param-card" id="paramCard">
+          <div class="card-head"><div><h2>Parámetros SUNAT</h2><p class="note" style="margin:2px 0 0" id="paramNota"></p></div><button class="linkbtn" type="button" data-go="consulta">Ver Tablas SUNAT</button></div>
+          <div id="paramAdmin" hidden>
+            <h3 class="param-h">Valores (UIT, RMV, tasas)</h3>
+            <div class="scroll"><table class="param-tbl"><thead><tr><th>Concepto</th><th class="num">Valor</th><th>Desde</th><th>Hasta</th><th>Base legal</th><th></th></tr></thead><tbody id="paramTabla"></tbody></table></div>
+            <form class="row param-nuevo" id="paramForm" novalidate>
+              <label class="f">Concepto<select id="pnClave"></select></label>
+              <label class="f">Valor<input type="number" id="pnValor" step="0.01" min="0" style="width:8em"></label>
+              <label class="f">Vigente desde<input type="date" id="pnDesde"></label>
+              <label class="f">Base legal<input type="text" id="pnBase" placeholder="D.S. 000-2027-EF" style="width:14em"></label>
+              <button class="btn sm" type="submit">Agregar valor</button>
+            </form>
+            <p class="note" style="margin:0">Al agregar un valor nuevo, el anterior del mismo concepto se cierra el día previo. Ejemplo: RMV 1300 desde la fecha que diga el decreto.</p>
+            <h3 class="param-h">Cronograma de vencimientos</h3>
+            <div class="row" style="gap:10px;align-items:flex-end">
+              <label class="f">Año<input type="number" id="pcAnio" min="2024" max="2100" style="width:7em"></label>
+              <button class="btn ghost sm" type="button" id="pcCargar">Mostrar</button>
+            </div>
+            <div class="scroll"><table class="param-crono"><thead id="pcCab"></thead><tbody id="pcTabla"></tbody></table></div>
+            <button class="btn sm" type="button" id="pcGuardar" style="align-self:flex-start">Guardar cronograma del año</button>
+          </div>
+          <p class="note" id="paramSoloLectura" hidden>Solo las administradoras pueden cambiar estos valores. Puedes consultarlos en «Tablas SUNAT».</p>
         </section>
         <section class="panel card">
           <h2>Mi cuenta</h2>
@@ -779,7 +891,15 @@
 </div>
 
 <!-- ================= FORMULARIO DE EMPRESA ================= -->
-<dialog id="dlgRc" aria-labelledby="dlgRcTitulo" class="dlg-ancho">
+<dialog id="dlgCpe" aria-labelledby="dlgCpeTitulo" class="drawer">
+  <form method="dialog">
+    <div class="modal-head"><div><div class="eyebrow" id="dlgCpeEyebrow">Detalle del comprobante</div><h2 id="dlgCpeTitulo">—</h2></div><button type="button" class="x" data-close aria-label="Cerrar">×</button></div>
+    <div class="modal-body" id="dlgCpeCuerpo"></div>
+    <div class="modal-foot"><button class="btn" value="ok">Cerrar</button></div>
+  </form>
+</dialog>
+
+<dialog id="dlgRc" aria-labelledby="dlgRcTitulo" class="drawer">
   <form method="dialog">
     <div class="modal-head"><div><div class="eyebrow" id="dlgRcEyebrow">Detalle del comprobante</div><h2 id="dlgRcTitulo">—</h2></div><button type="button" class="x" data-close aria-label="Cerrar">×</button></div>
     <div class="modal-body" id="dlgRcCuerpo"></div>

@@ -558,3 +558,133 @@ details summary{cursor:pointer;color:var(--accent);font-size:.85rem}
   .page-head.con-spot>div:nth-child(2){max-width:100%}
   .mod-foto{height:96px}
 }
+
+/* ---------- 20. Versión 8: estructura, barra común, vencimientos y tablas SUNAT ---------- */
+.sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.section{max-width:1480px}
+input:not([type]),input[type=month],input[type=tel],input[type=url]{font:inherit;font-size:.85rem;color:var(--fg);background:var(--surface);border:1px solid var(--line);border-radius:5px;padding:6px 8px;min-width:0}
+input:not([type]):focus,input[type=month]:focus{outline:2px solid var(--accent);outline-offset:1px}
+.in-mes{width:12.5em}
+#cfgDb{overflow-wrap:anywhere}
+/* encabezados: el texto termina antes de la foto */
+.page-head.con-spot{--fw:min(48%,560px)}
+.page-head.con-spot::before{width:var(--fw)}
+.page-head.con-spot>div:nth-child(2){max-width:calc(100% - var(--fw) - 30px)}
+@media (max-width:1100px){.page-head.con-spot{--fw:40%}}
+@media (max-width:760px){.page-head.con-spot>div:nth-child(2){max-width:100%}}
+/* alertas: una sola ocupa todo el ancho */
+.alertas-lista{grid-template-columns:repeat(auto-fit,minmax(320px,1fr))}
+
+/* barra común de empresa y periodo */
+.ctx-bar{position:sticky;top:0;z-index:30;max-width:1480px;width:calc(100% - 32px);margin:12px auto 0;display:flex;flex-wrap:wrap;align-items:center;gap:10px 18px;
+  padding:9px 14px;border:1px solid var(--line);border-left:5px solid var(--c,var(--accent));border-radius:10px;
+  background:color-mix(in srgb,var(--surface) 92%,transparent);-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px);box-shadow:0 6px 18px -14px rgba(0,0,0,.45)}
+.ctx-bar[hidden]{display:none}
+.ctx-f{display:flex;flex-direction:column;gap:2px;min-width:0}
+.ctx-f>span{font-size:.66rem;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);font-weight:600}
+.ctx-emp{flex:1 1 260px;max-width:420px}.ctx-emp select{width:100%;font-weight:600}
+.ctx-per input{width:12em}
+.ctx-info b{font-size:.92rem;white-space:nowrap}.ctx-info b small{font-weight:400;color:var(--muted)}
+.ctx-info b.v-ok{color:var(--ok)}.ctx-info b.v-warn{color:var(--warn)}.ctx-info b.v-bad{color:var(--bad)}
+.ctx-pasos-f{margin-left:auto}
+.ctx-aviso{flex-basis:100%;font-size:.82rem;background:var(--warn-soft);color:var(--fg);border-radius:6px;padding:6px 10px}
+.ctx-aviso[hidden]{display:none}
+.ctx-bar+.section{padding-top:16px}
+/* pasos del mes */
+.pasos{display:flex;gap:5px;align-items:center}
+.paso{width:28px;height:28px;border-radius:50%;display:grid;place-items:center;font:700 .74rem/1 var(--font,inherit);border:2px solid var(--line);background:var(--surface);color:var(--muted);padding:0;cursor:default;position:relative}
+button.paso{cursor:pointer}button.paso:hover{transform:translateY(-1px);box-shadow:0 3px 8px -4px rgba(0,0,0,.5)}
+.paso+.paso::before{content:"";position:absolute;right:100%;top:50%;width:5px;height:2px;background:var(--line)}
+.paso.p-listo{background:var(--ok);border-color:var(--ok);color:#fff}
+.paso.p-alertas{background:#F49D0F;border-color:#F49D0F;color:#1d1300}
+.paso.p-vencido{background:var(--bad);border-color:var(--bad);color:#fff}
+:root[data-theme=dark] .paso.p-listo,:root[data-theme=dark] .paso.p-vencido{color:#0d1312}
+/* semáforo */
+.sem{display:inline-block;width:10px;height:10px;border-radius:50%;background:var(--muted);vertical-align:-1px;margin-right:5px}
+.sem.ok{background:var(--ok)}.sem.warn{background:#F49D0F}.sem.bad{background:var(--bad)}
+.sem-chip{display:inline-flex;align-items:center}
+.sem-leyenda{display:flex;gap:14px;flex-wrap:wrap;font-size:.78rem;color:var(--muted)}
+.venc-alerta{border-left-color:var(--bad);background:var(--bad-soft)}
+.venc-tbl td{vertical-align:middle}
+#dashVencMas{align-self:flex-start}
+/* Validación SUNAT: tabla compacta */
+.tabla-fija{max-height:70vh;overflow:auto}
+.cpe-tbl td{vertical-align:middle;white-space:nowrap}
+.cpe-tbl .sticky-c{position:sticky;left:0;z-index:2;background:var(--surface);box-shadow:inset -1px 0 0 var(--line)}
+.cpe-tbl th.sticky-c{z-index:3;background:var(--sunk)}
+.cpe-tbl tr.flag td.sticky-c{box-shadow:inset 3px 0 0 var(--warn),inset -1px 0 0 var(--line)}
+.cpe-nombre{max-width:260px}.ell{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:260px}
+.cpe-sunat{white-space:nowrap}
+.mini{display:inline-block;font-size:.66rem;font-weight:600;padding:1px 6px;border-radius:8px;margin-right:3px;letter-spacing:.02em}
+.mini.ok{background:var(--ok-soft);color:var(--ok)}.mini.bad{background:var(--bad-soft);color:var(--bad)}.mini.muted{background:var(--sunk);color:var(--muted)}
+.cpe-res .diag-t{font-size:.74rem;color:var(--muted);max-width:220px;overflow:hidden;text-overflow:ellipsis}
+.cpe-fila{cursor:pointer}.cpe-fila:hover td{background:color-mix(in srgb,var(--accent) 5%,var(--surface))}
+.cpe-fila:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+/* panel lateral (detalle de un comprobante) */
+dialog.drawer{margin:0 0 0 auto;height:100vh;max-height:100vh;width:min(600px,100vw);border-radius:14px 0 0 14px;border-right:0}
+dialog.drawer[open]{animation:drawerIn .22s ease-out}
+dialog.drawer form{display:flex;flex-direction:column;height:100%}
+dialog.drawer .modal-body{flex:1;overflow:auto;display:flex;flex-direction:column;gap:12px}
+@keyframes drawerIn{from{transform:translateX(40px);opacity:.4}to{transform:none;opacity:1}}
+.kv-tbl{width:100%;border-collapse:collapse;font-size:.86rem}
+.kv-tbl th{position:static;text-align:left;text-transform:none;letter-spacing:0;font-size:.78rem;width:38%;background:none;padding:6px 8px 6px 0;vertical-align:top}
+.kv-tbl td{padding:6px 0;border-bottom:1px solid var(--line);white-space:normal}
+/* Registro de Compras: indicadores en tres bloques */
+.rc-kpis{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1.2fr) minmax(0,6fr);gap:0}
+.rc-kpis .rc-hist-aviso{grid-column:1/-1}
+.kgrp{min-width:0;border-left:1px solid var(--line);display:flex;flex-direction:column}
+.kgrp:first-of-type,.rc-hist-aviso+.kgrp{border-left:0}
+.kgrp>.eyebrow{padding:10px 14px 0}
+.kgrp-row{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));flex:1}
+.kgrp-ok .kgrp-row{grid-template-columns:1fr}
+.kgrp-6{grid-template-columns:repeat(6,minmax(0,1fr))}
+.kgrp .kpi-btn{padding:8px 14px 12px}
+.kgrp .kpi-btn .eyebrow{white-space:normal;line-height:1.25;min-height:2.5em}
+.kgrp-ok{background:color-mix(in srgb,var(--ok-soft) 55%,transparent)}
+#rcFilas td:first-child,#rcCabecera th:first-child{position:sticky;left:0;z-index:2;background:var(--surface);box-shadow:inset -1px 0 0 var(--line)}
+#rcCabecera th:first-child{background:var(--sunk);z-index:3}
+#rcFilas td{white-space:nowrap}
+#rcFilas td.wrap{white-space:normal;min-width:180px;max-width:260px}
+/* Tablas SUNAT */
+.ref-vista{display:flex;flex-direction:column;gap:14px}
+.ref-vista[hidden]{display:none}
+.ref-3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;align-items:start}
+.ref-2{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);gap:14px;align-items:start}
+.ref-col{display:flex;flex-direction:column;gap:14px;min-width:0}
+.ref-tabla h2{font-size:1rem}
+.ref-tabla td{white-space:normal}
+.ref-tabla tr.niv-ok td{background:color-mix(in srgb,var(--ok-soft) 60%,transparent)}
+.ref-tabla tr.niv-alerta td{background:color-mix(in srgb,var(--warn-soft) 70%,transparent)}
+.ref-tabla tr.niv-error td{background:color-mix(in srgb,var(--bad-soft) 70%,transparent)}
+.ref-crono td,.ref-crono th{text-align:center}
+.ref-crono td:first-child,.ref-crono th:first-child{text-align:left}
+.ref-crono tr.crono-ahora td{background:#FDEFD3;color:#3a2600;font-weight:600}
+:root[data-theme=dark] .ref-crono tr.crono-ahora td{background:#3a2b12;color:#f6d9a4}
+.ref-crono td.pasado{color:var(--muted)}
+.ref-crono .col-sel{box-shadow:inset 2px 0 0 #F49D0F,inset -2px 0 0 #F49D0F;background:color-mix(in srgb,#F49D0F 16%,transparent)}
+.ref-crono th.col-sel{color:var(--fg)}
+.ref-ruc-res{margin:0;font-size:.88rem;background:var(--accent-soft);border-radius:6px;padding:8px 12px}
+.ref-grupos{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:10px}
+.ref-grupo{border:1px solid var(--line);border-radius:8px;padding:10px 12px;display:flex;flex-wrap:wrap;gap:4px;align-content:flex-start}
+.ref-grupo-h{flex-basis:100%;display:flex;justify-content:space-between;gap:6px;margin-bottom:4px;font-size:.86rem}
+.emp-chip{display:inline-flex;align-items:center;gap:5px;white-space:normal}
+/* Configuración: parámetros SUNAT */
+.param-card{grid-column:1/-1}
+.param-h{margin:6px 0 0;font-size:.92rem}
+.param-tbl td{vertical-align:middle}
+.param-crono input[type=date]{width:9.5em;font-size:.78rem;padding:4px 5px}
+.param-nuevo{align-items:flex-end;gap:10px}
+#sec-consulta{--f-sec:var(--f-codigos)}
+@media (max-width:1100px){.ref-3{grid-template-columns:repeat(2,minmax(0,1fr))}.ref-2{grid-template-columns:1fr}.rc-kpis{grid-template-columns:1fr 1fr}.kgrp-rev{grid-column:1/-1;border-left:0;border-top:1px solid var(--line)}.kgrp-6{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media (max-width:760px){
+  .ctx-bar{position:static;width:calc(100% - 24px);margin-top:8px}
+  .ctx-emp{flex-basis:100%;max-width:none}.ctx-pasos-f{margin-left:0}
+  .ref-3{grid-template-columns:1fr}
+  .rc-kpis{grid-template-columns:1fr}.kgrp{border-left:0;border-top:1px solid var(--line)}.kgrp-6{grid-template-columns:repeat(2,minmax(0,1fr))}
+  dialog.drawer{width:100vw;border-radius:0}
+  .cpe-nombre,.ell{max-width:160px}
+}
+.param-tbl input[type=date]{width:10.5em}
+.param-tbl input[type=text]{text-align:left;width:15em}
+.param-tbl td:first-child{min-width:200px}
+@media (max-width:760px){.ctx-per,.ctx-bar .ctx-info:not(.ctx-pasos-f){flex:1 1 40%}.ctx-per input{width:100%}}
