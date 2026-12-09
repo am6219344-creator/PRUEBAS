@@ -22,7 +22,7 @@
    NUNCA pongas aquí la clave secreta (sb_secret_... o "service_role"). */
 const SUPABASE_URL="https://pwqiamalfnxayzdafujk.supabase.co";
 const SUPABASE_ANON_KEY="sb_publishable_w6hgxO6LkFiNZ7tndLHfzw_ZPvrTROY";
-const APP_VERSION="6.0.0";
+const APP_VERSION="7.0.0";
 
 /* ---------- 2. Utilidades generales ---------- */
 const MESES_UI=["Enero","Febrero","Marzo","Abril","Mayo","Junio","Julio","Agosto","Setiembre","Octubre","Noviembre","Diciembre"];
@@ -85,7 +85,7 @@ const empDeFila=r=>{const lv=r.jornada_lv==null?null:+r.jornada_lv,sab=r.jornada
 const filaDeEmp=e=>({ruc:e.ruc,nombre:e.nombre,alias:e.alias||"",jornada_lv:e.lv,jornada_sab:e.sab,base31:!!e.base31,regla_bruto_vac:!!e.reglaBrutoVac,activa:e.activa!==false,...(DB.v2?{color:esColor(e.color)?e.color.toLowerCase():null}:{})});
 
 /* Datos en memoria compartidos por todas las secciones */
-const DB={empresas:[],exportaciones:[],codigos:[],sugerencias:[],notas:[],validaciones:new Map(),user:null,v2:false,v3:false,v4:false};
+const DB={empresas:[],exportaciones:[],codigos:[],sugerencias:[],notas:[],validaciones:new Map(),user:null,v2:false,v3:false,v4:false,v5:false};
 let ENGINE=null;
 
 /* ---------- 4. Guardado automático ----------
@@ -1319,6 +1319,8 @@ const chipEstado=e=>{const [c,t]=ESTADOS[e]||ESTADOS.pendiente;return `<span cla
 function periodoPanel(){return `${q("#dashAnio").value}${p2(q("#dashMes").value)}`}
 function renderPanel(){
   if(!DB.user)return;
+  {q("#heroSaludo").textContent="Bienvenido a INORDER";
+   q("#heroFecha").textContent=new Date().toLocaleDateString("es-PE",{weekday:"long",day:"numeric",month:"long",year:"numeric"})}
   const per=periodoPanel();
   const act=DB.empresas.filter(e=>e.activa);
   const delPer=DB.exportaciones.filter(x=>x.periodo===per);
@@ -1731,7 +1733,7 @@ const DOM_TXT={"00":"HABIDO","09":"PENDIENTE","11":"POR VERIFICAR","12":"NO HABI
 const TIPO_CP={"01":"Factura","02":"Recibo por honorarios","03":"Boleta de venta","04":"Liquidación de compra","07":"Nota de crédito","08":"Nota de débito","12":"Ticket o cinta de máquina registradora","14":"Recibo de servicios públicos","50":"DUA","91":"Comprobante de no domiciliado","R1":"Recibo por honorarios","R7":"Nota de crédito de recibos"};
 const RES_CHIP={valido:["ok","Válido"],observado:["bad","Observado"],error:["warn","Error"],no_validable:["muted","No validable"],pendiente:["info","Pendiente"]};
 const LOTE_SUNAT=25;
-const VAL={wb:null,archivo:"",archivos:{},ruc:"",periodo:"",libros:{ventas:[],compras:[]},hojas:{},tab:"ventas",corriendo:false,cancelar:false,conexion:null,txtBloques:[],txtResultado:""};
+const VAL={diag:"",wb:null,archivo:"",archivos:{},ruc:"",periodo:"",libros:{ventas:[],compras:[]},hojas:{},tab:"ventas",corriendo:false,cancelar:false,conexion:null,txtBloques:[],txtResultado:""};
 const nrm=s=>String(s??"").normalize("NFD").replace(/[̀-ͯ]/g,"").toUpperCase().replace(/\s+/g," ").trim();
 const fechaTxt=v=>{
   if(v instanceof Date&&!isNaN(v)){const d=new Date(v.getTime()+12*3600e3);return `${p2(d.getDate())}/${p2(d.getMonth()+1)}/${d.getFullYear()}`}
@@ -1771,7 +1773,7 @@ function leerRegistro(ws,libro){
   col.tc=buscar(t=>/TIPO (DE )?CAMBIO/.test(t));
   col.corr=buscar(t=>/CORRELATIVO|CODIGO UNICO|\bCUO\b|\bCAR\b/.test(t));
   const faltan=["fecha","tipo","serie","numero","total"].filter(k=>col[k]<0);
-  if(faltan.length)return {error:`no encontré las columnas: ${faltan.join(", ")}`,filas:[]};
+  if(faltan.length)return {error:`no encontré las columnas: ${faltan.join(", ")}`,filas:[],L,h0,d0};
   const filas=[];
   for(let i=d0;i<aoa.length;i++){
     const r=aoa[i]||[];const tv=r[col.tipo];if(!esCodigo(tv))continue;
@@ -1783,7 +1785,7 @@ function leerRegistro(ws,libro){
       doc:col.doc>=0?String(r[col.doc]??"").replace(/\.0+$/,"").replace(/\D/g,""):"",nombre:col.nombre>=0?String(r[col.nombre]??"").replace(/\s+/g," ").trim():"",
       total:Math.round(numVal(r[col.total])*100)/100,tc:col.tc>=0?numVal(r[col.tc]):0,libro});
   }
-  return {filas,col};
+  return {filas,col,L,h0,d0};
 }
 /* Qué libro es una hoja: por su nombre o por su título (CONCAR: «Formato 14.1 - Registro de Ventas», «Formato 8.1 - Registro de Compras») */
 function libroDeHoja(wb,n,fname,unica){
@@ -1934,7 +1936,7 @@ async function validarComprobantes(todos){
       await guardarResultados(guardar);
       hechos+=lote.length;VAL.progreso=`${hechos} de ${unicos.length}`;renderSunat();
     }
-    aviso(VAL.cancelar?`Validación detenida: ${hechos} de ${unicos.length} consultados.`:`Validación terminada: ${hechos} comprobante(s) consultados${errores?`, ${errores} con error (puedes reintentarlos)`:""}.`);
+    {const cc=contarSunat(VAL.tab);aviso(VAL.cancelar?`Validación detenida: ${hechos} de ${unicos.length} consultados.`:`Validación terminada: ${hechos} comprobante(s) consultados${errores?`, ${errores} con error (puedes reintentarlos)`:""}.${cc.observado+cc.error+cc.no_validable?" Revisa el recuadro «Alertas» para ver por qué.":""}`)}
   }catch(err){aviso(err.message);VAL.conexion={configurado:false,mensaje:err.message}}
   finally{VAL.corriendo=false;VAL.progreso="";renderSunat()}
 }
@@ -1974,11 +1976,12 @@ function renderSunat(){
     +kpi("Observados",c.observado,"anulados, no existen, de baja o no habidos",c.observado?"bad":"")
     +kpi("Pendientes / con error",c.pendiente+c.error,c.error?`${c.error} con error de consulta`:"sin consultar todavía",c.error?"warn":"")
     +kpi("No validables",c.no_validable,"tickets, recibos de servicios, sin RUC…");
+  renderAlertasSunat(VAL.tab);
   q("#sunatValidar").disabled=VAL.corriendo||!(c.pendiente+c.error);q("#sunatTodo").disabled=VAL.corriendo;
   q("#sunatValidar").textContent=VAL.corriendo?`Validando… ${VAL.progreso||""}`:`Validar con SUNAT (${c.pendiente+c.error})`;
   q("#sunatCancelar").hidden=!VAL.corriendo;
   const fil=q("#sunatFiltro").value,t=q("#sunatBuscar").value.trim().toUpperCase();
-  const filas=VAL.libros[VAL.tab].map(f=>({f,r:resultadoDe(f),p:paraSunat(f)})).filter(({f,r})=>(!fil||r.resultado===fil||(fil==="pendiente"&&r.resultado==="error"))&&(!t||`${f.serie}-${f.numero} ${f.doc} ${f.nombre}`.toUpperCase().includes(t)));
+  const filas=VAL.libros[VAL.tab].map(f=>({f,r:resultadoDe(f),p:paraSunat(f)})).filter(({f,r})=>(!fil||r.resultado===fil||(fil==="pendiente"&&r.resultado==="error"))&&(!t||`${f.serie}-${f.numero} ${f.doc} ${f.nombre}`.toUpperCase().includes(t))&&(!VAL.diag||diagnosticos(r).includes(VAL.diag)));
   const est=(cod,tabla,okv)=>cod==null||cod===""?'<span class="note">—</span>':`<span class="chip ${String(cod)===okv||(okv==="1"&&String(cod)==="3")?"ok":"bad"}">${escH(tabla[cod]||cod)}</span>`;
   q("#sunatCabeceraDoc").textContent=VAL.tab==="ventas"?"Cliente":"Proveedor";
   q("#sunatTabla").innerHTML=filas.length?filas.map(({f,r,p})=>{const [cl,tx]=RES_CHIP[r.resultado];return `<tr class="${r.resultado==="observado"?"flag":""}">
@@ -1987,25 +1990,676 @@ function renderSunat(){
     <td class="mono">${escH(p.emisor||"—")}</td><td class="wrap" style="min-width:160px;max-width:240px">${escH(f.nombre)}<div class="note mono">${escH(f.doc)}</div></td>
     <td class="num">${money(f.total)}${p.convertido?`<div class="note">T.C. ${f.tc}</div>`:""}</td>
     <td>${est(r.estadoCp,CP_TXT,"1")}</td><td>${est(r.estadoRuc,RUC_TXT,"00")}</td><td>${est(r.condDomiRuc,DOM_TXT,"00")}</td>
-    <td class="wrap" style="min-width:150px"><span class="chip ${cl}">${tx}</span>${r.detalle&&r.resultado!=="valido"?`<div class="note">${escH(r.detalle)}</div>`:""}${(r.observaciones||[]).length?`<div class="note">${escH(r.observaciones.join(" · "))}</div>`:""}</td>
+    <td class="wrap" style="min-width:170px"><span class="chip ${cl}">${tx}</span>${r.resultado!=="valido"&&r.resultado!=="pendiente"?diagnosticos(r).map(k=>`<div class="diag-t">${escH(DIAG_INFO[k].titulo)}</div>`).join(""):""}${r.detalle&&r.resultado!=="valido"?`<div class="note">${escH(r.detalle)}</div>`:""}${(r.observaciones||[]).length?`<div class="note">${escH(r.observaciones.join(" · "))}</div>`:""}</td>
     <td class="note">${r.validadoEn?fechaHora(r.validadoEn):"—"}</td></tr>`}).join(""):`<tr class="empty-row"><td colspan="12">${VAL.libros[VAL.tab].length?"Ningún comprobante coincide con el filtro.":`No se encontró el registro de ${VAL.tab} en esta liquidación.`}</td></tr>`;
 }
-function excelValidacion(){
-  const hojas=[["ventas","VALIDACIÓN DE VENTAS"],["compras","VALIDACIÓN DE COMPRAS"]].filter(([l])=>VAL.libros[l].length);
-  if(!hojas.length){aviso("Primero carga una liquidación con ventas o compras");return}
-  const wb=XLSX.utils.book_new();const e=DB.empresas.find(x=>x.ruc===VAL.ruc);
-  for(const [l,nombre] of hojas){
-    const filas=[[`${e?e.nombre:VAL.ruc} - VALIDEZ DE COMPROBANTE - ${perLabel(VAL.periodo).toUpperCase()}`],[],
-      ["RUC","Tipo Comprobante","Serie","Nro Comprobante","Fecha Emisión","Importe Total","Estado Comprobante","Estado Contribuyente","Condición Domicilio","Resultado","Detalle / observaciones",l==="ventas"?"Cliente":"Proveedor","Validado el"]];
-    for(const f of VAL.libros[l]){const r=resultadoDe(f),p=paraSunat(f);
-      filas.push([/^\d{11}$/.test(p.emisor)?Number(p.emisor):p.emisor,/^\d+$/.test(f.tipo)?Number(f.tipo):f.tipo,f.serie,/^\d+$/.test(f.numero)?Number(f.numero):f.numero,f.fecha,f.total,
-        CP_TXT[r.estadoCp]||"",RUC_TXT[r.estadoRuc]||"",DOM_TXT[r.condDomiRuc]||"",RES_CHIP[r.resultado][1],[r.detalle,...(r.observaciones||[])].filter(Boolean).join(" · "),f.nombre,r.validadoEn?fechaHora(r.validadoEn):""])}
-    const ws=XLSX.utils.aoa_to_sheet(filas);ws["!cols"]=[13,9,8,12,12,12,18,20,18,12,40,36,16].map(w=>({wch:w}));
-    XLSX.utils.book_append_sheet(wb,ws,nombre);
+/* Excel de la validación con el formato «EMPRESA - VALIDACION DE COMPROBANTES - MES»: franja y cabecera naranja, tabla con bordes */
+async function excelValidacion(){
+  const libros=["ventas","compras"].filter(l=>VAL.libros[l].length);
+  if(!libros.length){aviso("Primero carga una liquidación con ventas o compras");return}
+  const e=DB.empresas.find(x=>x.ruc===VAL.ruc);const nombre=(e?e.nombre:VAL.ruc).toUpperCase();const mes=MES_MAYUS(VAL.periodo);
+  const hojas=libros.map(l=>{
+    const datos=VAL.libros[l].map(f=>{const r=resultadoDe(f),p=paraSunat(f);
+      const obs=r.resultado==="valido"?"":[...diagnosticos(r).map(k=>DIAG_INFO[k].titulo),r.detalle,...(r.observaciones||[])].filter((x,i,a)=>x&&a.indexOf(x)===i).join(" · ");
+      return {r,fila:[p.emisor||f.doc,f.tipo.replace(/^0(?=\d)/,""),f.serie,f.numero,f.fecha,f.total,CP_TXT[r.estadoCp]||"",RUC_TXT[r.estadoRuc]||"",DOM_TXT[r.condDomiRuc]||"",obs]}});
+    const conObs=datos.some(d=>d.fila[9]);
+    const cols=[{h:"RUC",w:14,tipo:"entero"},{h:"Tipo Comprobante",w:14,tipo:"entero"},{h:"Serie",w:9},{h:"Nro Comprobante",w:14,tipo:"entero"},{h:"Fecha Emisión",w:12,tipo:"fecha"},{h:"Importe Total",w:15,tipo:"importe"},
+      {h:"Estado Comprobante",w:15},{h:"Estado Contribuyente",w:15},{h:"Condición Domicilio",w:14},...(conObs?[{h:"Observaciones",w:46,al:"left",wrap:true}]:[])];
+    return {nombre:l==="ventas"?"VENTAS":"COMPRAS",titulo:`${nombre} - VALIDACION DE ${l==="ventas"?"COMPROBANTES":"COMPRAS"} - ${mes}`,cols,
+      filas:datos.map(d=>conObs?d.fila:d.fila.slice(0,9)),
+      color:(k,i)=>{const r=datos[k].r;if(i>=6&&i<=8&&r.resultado==="observado"){const v=[r.estadoCp,r.estadoRuc,r.condDomiRuc][i-6];const ok=i===6?["1","3"].includes(String(v)):v==="00";return v!=null&&!ok?XL.rojo:null}
+        if(i===9&&datos[k].fila[9])return r.resultado==="observado"?XL.rojo:XL.ambar;return null}};
+  });
+  await exportarFormato(`VALIDACION_SUNAT_${nombreArchivo(e?e.nombre:VAL.ruc)}_${VAL.periodo}.xlsx`,hojas);
+}
+/* ---------- 8c-bis. Excel con formato: título en franja naranja, cabecera naranja y tabla con bordes ----------
+   Se usa ExcelJS (se descarga solo la primera vez que se exporta). Si no se puede cargar,
+   se genera el mismo contenido sin colores con SheetJS, para que la descarga nunca falle. */
+const XL={naranja:"FFF49D0F",blanco:"FFFFFFFF",negro:"FF000000",fuente:"Century Gothic",verde:"FFDFF0E2",rojo:"FFF8E1DE",ambar:"FFFBEFD9",gris:"FFF3F5F4"};
+let _cargaExcelJS=null;
+function cargarExcelJS(){
+  if(window.ExcelJS)return Promise.resolve(window.ExcelJS);
+  if(_cargaExcelJS)return _cargaExcelJS;
+  _cargaExcelJS=new Promise((ok,ko)=>{
+    const s=document.createElement("script");s.src="https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js";s.async=true;
+    const t=setTimeout(()=>{_cargaExcelJS=null;ko(new Error("tiempo agotado"))},20000);
+    s.onload=()=>{clearTimeout(t);window.ExcelJS?ok(window.ExcelJS):(_cargaExcelJS=null,ko(new Error("ExcelJS no disponible")))};
+    s.onerror=()=>{clearTimeout(t);_cargaExcelJS=null;ko(new Error("no se pudo descargar ExcelJS"))};
+    document.head.appendChild(s);
+  });
+  return _cargaExcelJS;
+}
+const fechaUTC=t=>{const m=String(t||"").match(/^(\d{2})\/(\d{2})\/(\d{4})$/);return m?new Date(Date.UTC(+m[3],+m[2]-1,+m[1])):null};
+const MES_MAYUS=p=>p&&p.length===6?MESES_UI[+p.slice(4)-1].toUpperCase():"";
+const nombreArchivo=s=>String(s||"").normalize("NFD").replace(/[̀-ͯ]/g,"").replace(/[^A-Z0-9]+/gi,"_").replace(/^_|_$/g,"");
+/* hojas: [{nombre, titulo, subtitulo?, cols:[{h, w, tipo:"texto"|"entero"|"importe"|"fecha", al, wrap}], filas:[[...]], color?(fila,col)→argb}] */
+async function exportarFormato(archivo,hojas){
+  let ExcelJS=null;
+  try{ExcelJS=await cargarExcelJS()}catch(err){ExcelJS=null}
+  if(!ExcelJS){exportarSinFormato(archivo,hojas);aviso("Se descargó el Excel sin colores: no se pudo cargar el generador con formato (revisa tu internet).");return}
+  const wb=new ExcelJS.Workbook();wb.creator="INORDER - Equipo Contable";wb.created=new Date();
+  for(const H of hojas){
+    const n=H.cols.length,f=(o={})=>({name:XL.fuente,size:10,...o});
+    const ws=wb.addWorksheet(H.nombre.slice(0,31),{views:[{state:"frozen",ySplit:H.subtitulo?4:3,showGridLines:false}],pageSetup:{orientation:"landscape",fitToPage:true,fitToWidth:1,fitToHeight:0}});
+    ws.columns=H.cols.map(c=>({width:c.w||14}));
+    ws.mergeCells(1,1,1,n);const t=ws.getCell(1,1);
+    t.value=H.titulo;t.font=f({size:12,bold:true,color:{argb:XL.blanco}});t.fill={type:"pattern",pattern:"solid",fgColor:{argb:XL.naranja}};t.alignment={horizontal:"center",vertical:"middle",wrapText:true};ws.getRow(1).height=32;
+    let hr=3;
+    if(H.subtitulo){ws.mergeCells(2,1,2,n);const s=ws.getCell(2,1);s.value=H.subtitulo;s.font=f({size:9,italic:true,color:{argb:"FF595959"}});s.alignment={horizontal:"center",wrapText:true};ws.getRow(2).height=18;ws.getRow(3).height=6;hr=4}
+    else ws.getRow(2).height=10;
+    const cab=ws.getRow(hr);
+    H.cols.forEach((c,i)=>{const x=cab.getCell(i+1);x.value=c.h;x.font=f({bold:true,color:{argb:XL.blanco}});x.fill={type:"pattern",pattern:"solid",fgColor:{argb:XL.naranja}};x.alignment={horizontal:"center",vertical:"middle",wrapText:true}});
+    cab.height=36;
+    H.filas.forEach((fila,k)=>{
+      const r=ws.getRow(hr+1+k);
+      H.cols.forEach((c,i)=>{
+        const x=r.getCell(i+1),v=fila[i];
+        if(c.tipo==="fecha"){const d=fechaUTC(v);x.value=d||(v||null);if(d)x.numFmt="d/m/yyyy"}
+        else if(c.tipo==="importe"){x.value=v===""||v==null||isNaN(+v)?(v||null):+v;x.numFmt="#,##0.00"}
+        else if(c.tipo==="entero"){const s=String(v??"");x.value=/^\d{1,15}$/.test(s)&&!/^0\d/.test(s)?Number(s):(s||null);if(typeof x.value==="number")x.numFmt="0"}
+        else if(c.tipo==="numero"){x.value=v===""||v==null?null:+v}
+        else x.value=v==null?"":String(v);
+        x.font=f(c.negrita?{bold:true}:{});
+        x.alignment={horizontal:c.al||(c.tipo==="importe"||c.tipo==="numero"?"right":"center"),vertical:"middle",wrapText:!!c.wrap};
+        const col=H.color&&H.color(k,i);if(col)x.fill={type:"pattern",pattern:"solid",fgColor:{argb:col}};
+      });
+    });
+    const r0=hr,r1=hr+Math.max(H.filas.length,0);
+    for(let r=r0;r<=r1;r++)for(let c=1;c<=n;c++){const B=g=>({style:g?"medium":"thin",color:{argb:XL.negro}});ws.getCell(r,c).border={top:B(r===r0),bottom:B(r===r1),left:B(c===1),right:B(c===n)}}
+    if(H.filas.length)ws.autoFilter={from:{row:hr,column:1},to:{row:r1,column:n}};
+  }
+  const buf=await wb.xlsx.writeBuffer();
+  descargar(new Blob([buf],{type:"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"}),archivo);
+}
+function exportarSinFormato(archivo,hojas){
+  const wb=XLSX.utils.book_new();
+  for(const H of hojas){
+    const aoa=[[H.titulo]];if(H.subtitulo)aoa.push([H.subtitulo]);aoa.push([]);aoa.push(H.cols.map(c=>c.h));
+    for(const fila of H.filas)aoa.push(H.cols.map((c,i)=>{const v=fila[i];if(c.tipo==="importe"||c.tipo==="numero")return v===""||v==null||isNaN(+v)?(v??""):+v;return v??""}));
+    const ws=XLSX.utils.aoa_to_sheet(aoa);ws["!cols"]=H.cols.map(c=>({wch:c.w||14}));ws["!merges"]=[{s:{r:0,c:0},e:{r:0,c:H.cols.length-1}}];
+    XLSX.utils.book_append_sheet(wb,ws,H.nombre.slice(0,31));
   }
   const out=XLSX.write(wb,{type:"array",bookType:"xlsx"});
-  descargar(new Blob([out],{type:"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"}),`VALIDACION_SUNAT_${(e?e.nombre:VAL.ruc).replace(/[^A-Z0-9]+/gi,"_").replace(/^_|_$/g,"")}_${VAL.periodo}.xlsx`);
+  descargar(new Blob([out],{type:"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"}),archivo);
 }
+
+/* ---------- Por qué no se pudo validar un comprobante: causas posibles y qué hacer ---------- */
+const DIAG_INFO={
+  obs_noexiste:{nivel:"bad",titulo:"SUNAT no encuentra el comprobante",porque:"No existe un comprobante con ese RUC, tipo, serie, número, fecha e importe. Suele deberse a una serie o número mal digitados, una fecha o un importe distintos a los emitidos, el RUC de otro emisor, o a que el emisor todavía no lo informó a SUNAT.",accion:"Compáralo con el XML o PDF del comprobante y corrige el registro. Si los datos están bien, pide al emisor que lo informe a SUNAT."},
+  obs_anulado:{nivel:"bad",titulo:"Comprobante anulado",porque:"El emisor lo dio de baja ante SUNAT (comunicación de baja o resumen de anulados).",accion:"Pide al emisor el comprobante que lo reemplaza. Un comprobante anulado no sustenta el gasto ni el crédito fiscal."},
+  obs_noautorizado:{nivel:"bad",titulo:"Comprobante no autorizado",porque:"Es un comprobante físico cuya serie o número no tiene autorización de impresión de SUNAT.",accion:"Pide al emisor un comprobante válido."},
+  obs_ruc:{nivel:"bad",titulo:"Contribuyente no activo",porque:"El RUC del emisor figura de baja, suspendido o inhabilitado.",accion:"Compara la fecha de la baja con la de emisión y evalúa con el área contable si el comprobante sustenta el gasto."},
+  obs_domicilio:{nivel:"bad",titulo:"Domicilio fiscal no habido",porque:"El emisor figura como NO HABIDO, NO HALLADO, PENDIENTE o POR VERIFICAR.",accion:"Evalúa con el área contable el uso del crédito fiscal de compras a contribuyentes en esa condición."},
+  err_datos:{nivel:"warn",titulo:"Datos con formato incorrecto",porque:"La serie, el número, la fecha o el importe no tienen el formato que pide SUNAT (serie de 4 caracteres, número de hasta 8 dígitos, fecha dd/mm/aaaa, importe con 2 decimales).",accion:"Corrige la fila en el registro y vuelve a cargarlo; el detalle indica qué dato falla."},
+  err_conexion:{nivel:"warn",titulo:"SUNAT no respondió",porque:"La consulta no llegó a SUNAT, tardó demasiado o SUNAT limitó la cantidad de consultas por minuto.",accion:"Espera unos minutos y pulsa «Validar con SUNAT»: solo se vuelven a consultar los que tuvieron error."},
+  err_sunat:{nivel:"warn",titulo:"SUNAT rechazó la consulta",porque:"SUNAT devolvió un mensaje de error para este comprobante, por ejemplo por una fecha futura o un dato que no reconoce.",accion:"Lee el detalle del comprobante, corrige el dato y vuelve a validar."},
+  nv_ruc:{nivel:"warn",titulo:"Proveedor sin RUC de 11 dígitos",porque:"El documento del proveedor está vacío o es un DNI o carné de extranjería; la consulta necesita el RUC del emisor.",accion:"Si es un error de digitación, corrige el RUC en CONCAR y vuelve a cargar el registro."},
+  nv_empresa:{nivel:"warn",titulo:"Falta elegir la empresa",porque:"En ventas el emisor es la empresa: sin ella no se sabe qué RUC consultar.",accion:"Elige la empresa en «2 · Empresa y periodo»."},
+  nv_fecha:{nivel:"warn",titulo:"Sin fecha de emisión",porque:"La fila no tiene una fecha válida en la columna de emisión.",accion:"Revisa la fecha en el registro y vuelve a cargarlo."},
+  nv_tipo:{nivel:"muted",titulo:"Tipo de comprobante que SUNAT no valida",porque:"La consulta de validez solo acepta facturas, boletas, liquidaciones de compra, notas de crédito y débito y recibos por honorarios. Tickets, recibos de servicios públicos, DUA y comprobantes de no domiciliados no se consultan aquí.",accion:"Sustenta estos gastos con el documento original (por ejemplo, el recibo de luz o la DUA en el portal de Aduanas)."},
+  pendiente:{nivel:"info",titulo:"Sin validar todavía",porque:"Aún no se consultaron en SUNAT.",accion:"Pulsa «Validar con SUNAT»."}
+};
+const DIAG_ORDEN={bad:0,warn:1,info:2,muted:3};
+function diagnosticos(r){
+  const d=String(r.detalle||""),out=[];
+  if(r.resultado==="no_validable")out.push(/RUC de 11/.test(d)?"nv_ruc":/Elige la empresa/.test(d)?"nv_empresa":/fecha/i.test(d)?"nv_fecha":"nv_tipo");
+  else if(r.resultado==="error")out.push(/inválid|invalid/i.test(d)?"err_datos":/conexi|respond|tiempo|timeout|código (5\d\d|429)|minutos|red\b/i.test(d)?"err_conexion":"err_sunat");
+  else if(r.resultado==="pendiente")out.push("pendiente");
+  else if(r.resultado==="observado"){
+    const cp=String(r.estadoCp??"");
+    if(cp==="0")out.push("obs_noexiste");else if(cp==="2")out.push("obs_anulado");else if(cp==="4")out.push("obs_noautorizado");
+    if(r.estadoRuc&&r.estadoRuc!=="00")out.push("obs_ruc");
+    if(r.condDomiRuc&&r.condDomiRuc!=="00")out.push("obs_domicilio");
+    if(!out.length)out.push("err_sunat");
+  }
+  return out;
+}
+function renderAlertasSunat(libro){
+  const box=q("#sunatAlertas");const cuenta={};
+  for(const f of VAL.libros[libro])for(const k of diagnosticos(resultadoDe(f)))cuenta[k]=(cuenta[k]||0)+1;
+  const claves=Object.keys(cuenta).sort((a,b)=>DIAG_ORDEN[DIAG_INFO[a].nivel]-DIAG_ORDEN[DIAG_INFO[b].nivel]||cuenta[b]-cuenta[a]);
+  if(VAL.diag&&!cuenta[VAL.diag])VAL.diag="";
+  box.hidden=!claves.length;if(!claves.length){box.innerHTML="";return}
+  const sinValidar=claves.filter(k=>k!=="pendiente").reduce((s,k)=>s+cuenta[k],0);
+  box.innerHTML=`<div class="alertas-head"><div><h2>Alertas de la validación</h2><p class="note" style="margin:2px 0 0">${sinValidar?`${sinValidar} comprobante(s) con observaciones o que no se pudieron validar. Cada grupo explica la causa probable y qué hacer.`:"Comprobantes pendientes de consultar."}</p></div>
+    ${VAL.diag?`<button type="button" class="btn ghost sm" data-diag="">Mostrar todos</button>`:""}</div>
+    <div class="alertas-lista">${claves.map(k=>{const D=DIAG_INFO[k];return `<article class="alerta alerta-${D.nivel}${VAL.diag===k?" activa":""}">
+      <div class="alerta-head"><span class="chip ${D.nivel}">${cuenta[k]}</span><b>${escH(D.titulo)}</b>
+        <button type="button" class="linkbtn" data-diag="${k}" aria-pressed="${VAL.diag===k}">${VAL.diag===k?"Mostrando":"Ver comprobantes"}</button></div>
+      <p>${escH(D.porque)}</p><p class="note"><b>Qué hacer:</b> ${escH(D.accion)}</p></article>`}).join("")}</div>`;
+}
+
+/* ---------- 8e. Registro de Compras: Excel de CONCAR (Formato 8.1) frente al TXT del Validador de SUNAT ----------
+   Los archivos se leen solo en el navegador; no se modifican ni se envían a otros servicios.
+   Se comparan por RUC del proveedor + tipo + serie + número; luego la fecha y el importe (con tolerancia).
+   Las fórmulas y macros del Excel no se ejecutan: se leen solo los valores guardados. */
+const RC={excel:null,txt:null,res:null,orden:{col:"corr",dir:1},guardado:null,historial:[]};
+const RC_MAX_EXCEL=15*1024*1024,RC_MAX_TXT=5*1024*1024;
+const RC_RES={
+  coincide:["ok","Coincide / Validado"],
+  dif_importe:["bad","Diferencia de importe"],
+  dif_fecha:["bad","Diferencia de fecha"],
+  observado:["bad","Estado observado"],
+  duplicado:["warn","Duplicado"],
+  no_txt:["warn","No encontrado en TXT"],
+  solo_txt:["warn","Solo en TXT"],
+  incompleto:["warn","Datos incompletos"]
+};
+const RC_FLAG={dup_excel:"Clave repetida en el Excel",dup_txt:"Clave repetida en el TXT",dif_importe:"Importe distinto",dif_fecha:"Fecha distinta",observado:"Estado o condición observada",moneda:"Importe comparado en moneda extranjera (importe ÷ tipo de cambio)"};
+/* ACEPTADO (electrónicos) y AUTORIZADO (físicos) son estados válidos del comprobante */
+const RC_OK={estado:["ACEPTADO","AUTORIZADO"],condicion:["ACTIVO"],domicilio:["HABIDO"]};
+const rcTipo=s=>{s=String(s??"").trim().toUpperCase();return /^\d{1,2}$/.test(s)?s.padStart(2,"0"):s};
+const rcNum=s=>{s=String(s??"").trim().toUpperCase().replace(/\s+/g,"");return /^\d+$/.test(s)?s.replace(/^0+(?=\d)/,""):s};
+const rcSerie=s=>String(s??"").trim().toUpperCase().replace(/\s+/g,"");
+const rcClave=(ruc,tipo,serie,numero)=>`${String(ruc??"").replace(/\D/g,"")}|${rcTipo(tipo)}|${rcSerie(serie)}|${rcNum(numero)}`;
+const rcFechaISO=t=>{const m=String(t||"").match(/^(\d{2})\/(\d{2})\/(\d{4})$/);return m?`${m[3]}-${m[2]}-${m[1]}`:""};
+/* importe: «2714», «2,714.50», «2714,50» o «-5,369.00» */
+function rcImporte(s){
+  let t=String(s??"").trim().replace(/\s|S\/\.?|US\$|\$/gi,"");if(!t)return null;
+  if(/^-?\d{1,3}(\.\d{3})+(,\d{1,2})?$/.test(t)||/^-?\d+,\d{1,2}$/.test(t))t=t.replace(/\./g,"").replace(",",".");else t=t.replace(/,/g,"");
+  const n=Number(t);return isFinite(n)?n:null;
+}
+const ahoraTxt=()=>new Date().toISOString();
+
+/* ---- Lectura del Registro de Compras (Excel) ---- */
+function leerRegistroCompras(wb){
+  const meta=(wb.Workbook&&wb.Workbook.Sheets)||[];
+  const vis=wb.SheetNames.filter(n=>{const m=meta.find(x=>x.name===n);return !(m&&m.Hidden)});
+  let hoja=null,hayVentas=false;
+  for(const n of vis){const l=libroDeHoja(wb,n,"",vis.length===1);if(l==="compras"){hoja=n;break}if(l==="ventas")hayVentas=true}
+  if(!hoja&&hayVentas)throw new Error("El Excel es un Registro de Ventas (Formato 14.1). Aquí va el Registro de Compras (Formato 8.1).");
+  if(!hoja)hoja=vis[0];
+  const ws=wb.Sheets[hoja];if(!ws||!ws["!ref"])throw new Error("El Excel está vacío.");
+  const base=leerRegistro(ws,"compras");
+  if(!base)throw new Error("No encontré comprobantes: no hay filas con fecha de emisión, tipo de comprobante, serie y número.");
+  if(base.error)throw new Error(`No tiene las columnas requeridas del Formato 8.1 (${base.error}).`);
+  const {col,h0,d0}=base;
+  const aoa=XLSX.utils.sheet_to_json(ws,{header:1,raw:true,defval:null});
+  const txt=XLSX.utils.sheet_to_json(ws,{header:1,raw:false,defval:""});
+  const lleno=v=>v!=null&&String(v).trim()!=="";
+  /* títulos tal como están en el Excel (varias filas y celdas combinadas) */
+  const merges=ws["!merges"]||[],rg=XLSX.utils.decode_range(ws["!ref"]);
+  const celda=(r,c)=>{const v=(aoa[r]||[])[c];if(lleno(v))return v;const mg=merges.find(m=>r+rg.s.r>=m.s.r&&r+rg.s.r<=m.e.r&&c+rg.s.c>=m.s.c&&c+rg.s.c<=m.e.c);return mg?(aoa[mg.s.r-rg.s.r]||[])[mg.s.c-rg.s.c]:null};
+  const ncol=Math.max(...aoa.slice(h0).map(r=>(r||[]).length),0);
+  const etiquetas=[];for(let c=0;c<ncol;c++){const p=[];for(let r=h0;r<d0;r++){const t=String(celda(r,c)??"").replace(/\s+/g," ").trim();if(t&&p[p.length-1]!==t)p.push(t)}etiquetas.push(p.join(" ")||`Columna ${XLSX.utils.encode_col(c+rg.s.c)}`)}
+  const L=etiquetas.map(nrm);
+  const buscar=fn=>L.findIndex(fn);
+  const cVen=buscar(t=>/FECHA/.test(t)&&/VMTO|VENCIMIENTO|PAGO/.test(t));
+  const cDocTipo=buscar(t=>/IDENTIDAD/.test(t)&&/\bTIPO$/.test(t));
+  /* cabecera: RUC, razón social, periodo y moneda */
+  const arriba=aoa.slice(0,h0);const tras=re=>{for(const r of arriba){const i=(r||[]).findIndex(v=>re.test(nrm(v)));if(i>=0){const v=(r||[]).slice(i+1).find(lleno);const m=nrm(r[i]).split(":")[1];return v!=null?String(v).trim():(m||"").trim()}}return ""};
+  const ruc=rucEncabezado(wb)||"";
+  const razon=tras(/^RAZON SOCIAL/).replace(/\s+/g," ");
+  let periodo="";const ptxt=nrm(tras(/^PERIODO/))||nrm(arriba.flat().filter(lleno).join(" "));
+  {const MS=MESES_UI.map(m=>nrm(m).replace("SEPTIEMBRE","SETIEMBRE"));const m=ptxt.replace(/SEPTIEMBRE/,"SETIEMBRE").match(new RegExp(`(${MS.join("|")})\\D{0,6}(20\\d{2})`));if(m)periodo=`${m[2]}${p2(MS.indexOf(m[1])+1)}`;else{const n=ptxt.match(/\b(20\d{2})(0[1-9]|1[0-2])\b/);if(n)periodo=n[1]+n[2]}}
+  const moneda=tras(/^EXPRESADO EN/);
+  const esCodigo=v=>(typeof v==="string"&&/^(0?[1-9]|[1-9]\d|R[17])$/.test(v.trim()))||(typeof v==="number"&&Number.isInteger(v)&&v>=1&&v<=99);
+  const filas=[],problemas=[];
+  for(let i=d0;i<aoa.length;i++){
+    const r=aoa[i]||[],t=txt[i]||[];
+    if(!r.some(lleno))continue;
+    const tipoOk=esCodigo(r[col.tipo]);
+    const corr=col.corr>=0?String(t[col.corr]??"").trim():"";
+    const fecha=fechaTxt(r[col.fecha]);
+    if(!tipoOk&&!(/\d/.test(corr)&&fecha))continue;   /* títulos repetidos, totales o notas al pie */
+    if(r.some(v=>/^TOTAL/.test(nrm(v)))&&!tipoOk)continue;
+    const g=c=>c>=0?String(t[c]??"").trim():"";
+    const f={fila:i+1,corr,fecha,fechaOrig:g(col.fecha),fvenc:cVen>=0?(fechaTxt(r[cVen])||g(cVen)):"",tipo:g(col.tipo),serie:g(col.serie),numero:g(col.numero),
+      docTipo:g(cDocTipo),doc:col.doc>=0?String(t[col.doc]??"").replace(/\.0+$/,"").trim():"",nombre:col.nombre>=0?String(t[col.nombre]??"").replace(/\s+/g," ").trim():"",
+      total:numVal(r[col.total]),totalOrig:g(col.total),tc:col.tc>=0?numVal(r[col.tc]):0,
+      campos:etiquetas.map((e,c)=>[e,String(t[c]??"").trim()])};
+    if(typeof r[col.numero]==="number"&&/^0/.test(String(t[col.numero])))f.numero=String(t[col.numero]);
+    const falta=[];if(!/^\d{11}$/.test(f.doc.replace(/\D/g,"")))falta.push("RUC del proveedor");if(!f.serie)falta.push("serie");if(!f.numero)falta.push("número");if(!f.fecha)falta.push("fecha de emisión");
+    f.falta=falta;f.clave=falta.some(x=>x!=="fecha de emisión")?"":rcClave(f.doc,f.tipo,f.serie,f.numero);
+    if(falta.length)problemas.push(`Fila ${i+1}: falta ${falta.join(", ")}`);
+    filas.push(f);
+  }
+  if(!filas.length)throw new Error("El Excel tiene las columnas del Formato 8.1, pero ninguna fila de comprobantes.");
+  return {hoja:hoja.trim(),ruc,razon,periodo,moneda,etiquetas,filas,problemas,primeraFila:d0+1};
+}
+
+/* ---- Lectura del TXT del Validador ---- */
+function leerValidadorTxt(texto){
+  const lineas=String(texto||"").replace(/^﻿/,"").split(/\r\n|\n|\r/);
+  const conDatos=lineas.map((l,i)=>({n:i+1,l})).filter(x=>x.l.trim());
+  if(!conDatos.length)throw new Error("El TXT está vacío.");
+  if(!conDatos.some(x=>x.l.includes("|"))){
+    const otro=[[";","punto y coma"],["\t","tabulación"],[",","coma"]].find(([s])=>conDatos.filter(x=>x.l.includes(s)).length>conDatos.length/2);
+    throw new Error(`El TXT no está separado por «|»${otro?` (parece separado por ${otro[1]})`:""}. Debe tener: RUC | tipo | serie | número | fecha | importe | estado | condición | domicilio.`);
+  }
+  const ok=[],errores=[];
+  for(const {n,l} of conDatos){
+    const p=l.split("|").map(x=>x.replace(/[\r\n]/g,"").trim());
+    while(p.length>9&&p[p.length-1]==="")p.pop();
+    if(n===conDatos[0].n&&/RUC/i.test(p[0])&&!/\d{11}/.test(p[0]))continue;   /* fila de títulos */
+    if(p.length<9){errores.push({n,msg:`tiene ${p.length} campo(s); se esperaban 9`,l});continue}
+    const [ruc,tipo,serie,numero,fecha,importe,estado,condicion,domicilio]=p;
+    const malo=[];
+    if(!/^\d{11}$/.test(ruc))malo.push("RUC inválido");
+    if(!/^[0-9A-Z]{1,2}$/i.test(tipo))malo.push("tipo inválido");
+    if(!serie)malo.push("sin serie");if(!numero)malo.push("sin número");
+    const fN=fechaTxt(fecha);
+    {const m=fN.match(/^(\d{2})\/(\d{2})\/(\d{4})$/);const dt=m&&new Date(Date.UTC(+m[3],+m[2]-1,+m[1]));if(!m||dt.getUTCDate()!==+m[1]||dt.getUTCMonth()!==+m[2]-1)malo.push(`fecha inválida (${fecha||"vacía"})`)}
+    const imp=rcImporte(importe);if(imp==null)malo.push("importe inválido");
+    if(malo.length){errores.push({n,msg:malo.join(", "),l});continue}
+    ok.push({linea:n,ruc,tipo,serie,numero,fecha,fechaN:fN,importe:imp,importeOrig:importe,estado:estado.toUpperCase(),condicion:condicion.toUpperCase(),domicilio:domicilio.toUpperCase(),extra:p.slice(9).filter(Boolean),clave:rcClave(ruc,tipo,serie,numero)});
+  }
+  if(!ok.length)throw new Error(`Ninguna línea del TXT tiene el formato esperado${errores.length?` (línea ${errores[0].n}: ${errores[0].msg})`:""}.`);
+  /* periodo más frecuente de las fechas */
+  const per={};for(const x of ok){const k=x.fechaN.slice(6)+x.fechaN.slice(3,5);per[k]=(per[k]||0)+1}
+  const periodo=Object.entries(per).sort((a,b)=>b[1]-a[1])[0][0];
+  return {lineas:ok,errores,periodo};
+}
+
+/* ---- Validación cruzada ---- */
+function validarCruce(){
+  const E=RC.excel.filas,X=RC.txt.lineas,tol=Math.max(0,+q("#rcTol").value||0);
+  const porClave=new Map();for(const x of X){if(!porClave.has(x.clave))porClave.set(x.clave,[]);porClave.get(x.clave).push(x)}
+  const enExcel={};for(const f of E)if(f.clave)enExcel[f.clave]=(enExcel[f.clave]||0)+1;
+  const res=[];
+  for(const f of E){
+    const xs=f.clave?porClave.get(f.clave)||[]:[],x=xs[0],flags=[];
+    const fila={origen:"excel",fila:f.fila,corr:f.corr,ruc:f.doc.replace(/\D/g,"")||f.doc,proveedor:f.nombre,tipo:f.tipo,serie:f.serie,numero:f.numero,
+      fechaX:f.fecha||f.fechaOrig,fechaT:"",totalX:f.total,totalT:null,dif:null,estado:"",condicion:"",domicilio:"",lineas:xs.map(z=>z.linea),clave:f.clave,tc:f.tc,falta:f.falta};
+    if(!f.clave){fila.resultado="incompleto";fila.flags=flags;fila.nota=`Falta ${f.falta.join(", ")}`;res.push(fila);continue}
+    if(enExcel[f.clave]>1)flags.push("dup_excel");
+    if(xs.length>1)flags.push("dup_txt");
+    if(x){
+      Object.assign(fila,{fechaT:x.fechaN,totalT:x.importe,estado:x.estado,condicion:x.condicion,domicilio:x.domicilio});
+      const a=Math.abs(f.total),b=Math.abs(x.importe);let d=Math.round((a-b)*100)/100;
+      if(Math.abs(d)>tol+1e-9&&f.tc>1.2){const d2=Math.round((a/f.tc-b)*100)/100;if(Math.abs(d2)<=tol+1e-9){d=d2;flags.push("moneda")}}
+      fila.dif=d;
+      if(Math.abs(d)>tol+1e-9)flags.push("dif_importe");
+      if(f.fecha&&x.fechaN!==f.fecha)flags.push("dif_fecha");
+      if(!RC_OK.estado.includes(x.estado)||!RC_OK.condicion.includes(x.condicion)||!RC_OK.domicilio.includes(x.domicilio))flags.push("observado");
+    }
+    fila.flags=flags;
+    fila.resultado=flags.includes("dup_excel")||flags.includes("dup_txt")?"duplicado":!x?"no_txt":flags.includes("dif_importe")?"dif_importe":flags.includes("dif_fecha")?"dif_fecha":flags.includes("observado")?"observado":"coincide";
+    res.push(fila);
+  }
+  const dupTxt={};for(const x of X)dupTxt[x.clave]=(dupTxt[x.clave]||0)+1;
+  for(const x of X){if(enExcel[x.clave])continue;
+    const flags=dupTxt[x.clave]>1?["dup_txt"]:[];
+    if(!RC_OK.estado.includes(x.estado)||!RC_OK.condicion.includes(x.condicion)||!RC_OK.domicilio.includes(x.domicilio))flags.push("observado");
+    res.push({origen:"txt",fila:null,corr:"",ruc:x.ruc,proveedor:"",tipo:x.tipo,serie:x.serie,numero:x.numero,fechaX:"",fechaT:x.fechaN,totalX:null,totalT:x.importe,dif:null,
+      estado:x.estado,condicion:x.condicion,domicilio:x.domicilio,lineas:[x.linea],clave:x.clave,flags,resultado:flags.includes("dup_txt")?"duplicado":"solo_txt"});
+  }
+  /* nombre del proveedor para los que solo están en el TXT, si aparece en otra fila del registro */
+  const nom={};for(const f of E)if(f.nombre)nom[f.doc.replace(/\D/g,"")]=f.nombre;
+  for(const r of res)if(!r.proveedor&&nom[r.ruc])r.proveedor=nom[r.ruc];
+  return {filas:res,tol,validadoEn:ahoraTxt(),usuario:DB.user?DB.user.email:"",resumen:resumenCruce(res,E.length,X.length)};
+}
+function resumenCruce(res,nE,nX){
+  const c=k=>res.filter(r=>r.resultado===k).length,fl=k=>res.filter(r=>r.flags.includes(k)).length;
+  const coinc=c("coincide");
+  return {excel:nE,txt:nX,coincide:coinc,pct:nE?Math.round(coinc/nE*1000)/10:0,dif_importe:fl("dif_importe"),dif_fecha:fl("dif_fecha"),no_txt:c("no_txt"),solo_txt:c("solo_txt"),
+    duplicado:res.filter(r=>r.flags.includes("dup_excel")||r.flags.includes("dup_txt")).length,observado:fl("observado"),incompleto:c("incompleto")};
+}
+
+/* ---- Carga de archivos ---- */
+function rcExt(f,exts){return exts.some(e=>f.name.toLowerCase().endsWith(e))}
+async function rcCargarExcel(file){
+  const info=q("#rcExcelInfo");
+  try{
+    if(!rcExt(file,[".xlsx",".xlsm",".xls"]))throw new Error("El archivo debe ser un Excel (.xlsx, .xlsm o .xls).");
+    if(!file.size)throw new Error("El archivo está vacío.");
+    if(file.size>RC_MAX_EXCEL)throw new Error(`El archivo pesa ${(file.size/1048576).toFixed(1)} MB; el máximo es 15 MB.`);
+    let wb;try{wb=XLSX.read(new Uint8Array(await file.arrayBuffer()),{type:"array",cellDates:true,cellFormula:false,bookVBA:false})}catch(e){throw new Error("No se pudo abrir: ¿es un Excel válido?")}
+    const r=leerRegistroCompras(wb);
+    RC.excel={...r,archivo:file.name,cargadoEn:ahoraTxt(),tam:file.size};RC.res=null;RC.guardado=null;
+    aviso(`Registro de Compras: ${r.filas.length} comprobante(s) leídos`);
+  }catch(err){RC.excel=null;RC.res=null;info.hidden=false;info.className="rc-info bad";info.textContent=err.message;q("#rcExcelNombre").textContent=file.name;aviso(err.message);renderCompras(true);return}
+  renderCompras();
+}
+async function rcCargarTxt(file){
+  const info=q("#rcTxtInfo");
+  try{
+    if(!rcExt(file,[".txt",".csv"]))throw new Error("El validador debe ser un archivo de texto (.txt).");
+    if(!file.size)throw new Error("El archivo está vacío.");
+    if(file.size>RC_MAX_TXT)throw new Error(`El archivo pesa ${(file.size/1048576).toFixed(1)} MB; el máximo es 5 MB.`);
+    const buf=new Uint8Array(await file.arrayBuffer());
+    let texto=new TextDecoder("utf-8").decode(buf);if(texto.includes("�"))texto=new TextDecoder("windows-1252").decode(buf);
+    if(/\u0000/.test(texto)||/^PK/.test(texto))throw new Error("No es un archivo de texto: ¿subiste un Excel en lugar del TXT?");
+    const r=leerValidadorTxt(texto);
+    RC.txt={...r,archivo:file.name,cargadoEn:ahoraTxt(),tam:file.size};RC.res=null;RC.guardado=null;
+    aviso(`Validador: ${r.lineas.length} línea(s) leídas${r.errores.length?`, ${r.errores.length} con error`:""}`);
+  }catch(err){RC.txt=null;RC.res=null;info.hidden=false;info.className="rc-info bad";info.textContent=err.message;q("#rcTxtNombre").textContent=file.name;aviso(err.message);renderCompras(true);return}
+  renderCompras();
+}
+async function rcValidar(){
+  if(!RC.excel||!RC.txt){aviso(!RC.excel&&!RC.txt?"Carga el Registro de Compras y el TXT del validador":!RC.excel?"Falta cargar el Registro de Compras (Excel)":"Falta cargar el TXT del validador");return}
+  RC.res=validarCruce();RC.guardado=null;RC.orden={col:"corr",dir:1};
+  renderCompras();
+  const s=RC.res.resumen;aviso(`Validación lista: ${s.coincide} de ${s.excel} coinciden (${s.pct}%)`);
+  await rcGuardarHistorial();
+}
+async function rcGuardarHistorial(){
+  if(!DB.v5||!RC.res)return;
+  const e=rcEmpresa();
+  const fila={ruc_empresa:RC.excel.ruc||(e&&e.ruc)||"",razon_social:(e&&e.nombre)||RC.excel.razon||"",periodo:RC.excel.periodo||RC.txt.periodo,archivo_excel:RC.excel.archivo,archivo_txt:RC.txt.archivo,
+    cargado_excel_en:RC.excel.cargadoEn,cargado_txt_en:RC.txt.cargadoEn,tolerancia:RC.res.tol,resumen:{...RC.res.resumen,errores_txt:RC.txt.errores.length,problemas_excel:RC.excel.problemas.length},
+    resultados:RC.res.filas.slice(0,5000).map(({falta,...r})=>r),usuario_email:DB.user.email};
+  if(!/^\d{11}$/.test(fila.ruc_empresa)||!/^\d{6}$/.test(fila.periodo)){aviso("Validación lista, pero no se guardó en el historial: el Excel no indica el RUC o el periodo de la empresa.");return}
+  const {data,error}=await sb.from("validaciones_compras").insert(fila).select("id,ruc_empresa,razon_social,periodo,archivo_excel,archivo_txt,cargado_excel_en,cargado_txt_en,tolerancia,resumen,usuario_id,usuario_email,creado_en").single();
+  if(error){aviso("Los resultados se muestran, pero no se pudieron guardar en el historial: "+mensajeError(error));return}
+  RC.historial.unshift(data);RC.guardado=data.id;renderRcHistorial();
+}
+function rcEmpresa(){const ruc=(RC.excel&&RC.excel.ruc)||(RC.res&&RC.res.ruc);return ruc?DB.empresas.find(x=>x.ruc===ruc):null}
+
+/* ---- Filtros, orden y tabla ---- */
+const RC_COLS=[["corr","Correlativo"],["ruc","RUC"],["proveedor","Proveedor"],["tipo","Tipo"],["serie","Serie"],["numero","Número"],["fechaX","Fecha Excel"],["fechaT","Fecha TXT"],
+  ["totalX","Total Excel","num"],["totalT","Total TXT","num"],["estado","Estado"],["condicion","Condición contribuyente"],["domicilio","Condición domicilio"],["resultado","Resultado"]];
+function rcFiltrar(){
+  if(!RC.res)return [];
+  const fr=q("#rcFRes").value,fp=nrm(q("#rcFProv").value),ft=q("#rcFTipo").value,fd=q("#rcFDesde").value,fh=q("#rcFHasta").value,fb=q("#rcFBuscar").value.trim().toUpperCase().replace(/\s+/g,"");
+  return RC.res.filas.filter(r=>{
+    if(fr){if(fr==="duplicado"?!(r.flags.includes("dup_excel")||r.flags.includes("dup_txt")):fr==="dif_importe"||fr==="dif_fecha"||fr==="observado"?!r.flags.includes(fr):r.resultado!==fr)return false}
+    if(fp&&!nrm(`${r.ruc} ${r.proveedor}`).includes(fp))return false;
+    if(ft&&rcTipo(r.tipo)!==ft)return false;
+    const iso=rcFechaISO(r.fechaX)||rcFechaISO(r.fechaT);
+    if(fd&&(!iso||iso<fd))return false;if(fh&&(!iso||iso>fh))return false;
+    if(fb){const a=`${rcSerie(r.serie)}-${r.numero}`,b=`${rcSerie(r.serie)}-${rcNum(r.numero)}`;const i=fb.lastIndexOf("-"),fz=i>0?`${fb.slice(0,i)}-${rcNum(fb.slice(i+1))}`:rcNum(fb);
+      if(!a.includes(fb)&&!b.includes(fb)&&!b.includes(fz)&&!String(r.numero).includes(fb)&&!rcNum(r.numero).includes(fz))return false}
+    return true;
+  });
+}
+function rcOrdenar(filas){
+  const {col,dir}=RC.orden;
+  const val=r=>{const v=r[col];if(col==="fechaX"||col==="fechaT")return rcFechaISO(v)||"";if(col==="totalX"||col==="totalT")return v==null?-Infinity:+v;
+    if(col==="corr"){const m=String(v||"").match(/\d+/g);return r.origen==="txt"?"~"+String(r.lineas[0]).padStart(8,"0"):(m?m.join("").padStart(12,"0"):String(v||""))}
+    if(col==="numero")return String(rcNum(v)).padStart(12,"0");if(col==="resultado")return RC_RES[v][1];return String(v??"")};
+  return filas.slice().sort((a,b)=>{const x=val(a),y=val(b);return (x<y?-1:x>y?1:0)*dir});
+}
+function rcCelda(r,k){
+  const dif=(k==="fechaX"||k==="fechaT")&&r.flags.includes("dif_fecha")||(k==="totalX"||k==="totalT")&&r.flags.includes("dif_importe");
+  const est=k==="estado"||k==="condicion"||k==="domicilio";
+  let v=r[k],html;
+  if(k==="totalX"||k==="totalT")html=v==null?'<span class="note">—</span>':money(v)+(k==="totalT"&&r.dif&&r.flags.includes("dif_importe")?`<div class="note">dif. ${money(r.dif)}</div>`:"");
+  else if(est)html=v?`<span class="chip ${RC_OK[k].includes(v)?"ok":"bad"}">${escH(v)}</span>`:'<span class="note">—</span>';
+  else if(k==="resultado"){const [cl,tx]=RC_RES[v];html=`<span class="chip ${cl}">${tx}</span>${r.flags.filter(f=>f!==v).map(f=>`<div class="note">${escH(RC_FLAG[f])}</div>`).join("")}`}
+  else if(k==="corr")html=r.origen==="txt"?`<span class="note">TXT línea ${r.lineas[0]}</span>`:`${escH(v||"")}<div class="note">fila ${r.fila}</div>`;
+  else if(k==="proveedor")html=escH(v||"")||'<span class="note">—</span>';
+  else html=v===""||v==null?'<span class="note">—</span>':escH(v);
+  const cls=[k==="totalX"||k==="totalT"?"num":"",dif?"dif":"",k==="proveedor"?"wrap":"",["ruc","serie","numero","fechaX","fechaT","corr"].includes(k)?"mono":""].filter(Boolean).join(" ");
+  return `<td${cls?` class="${cls}"`:""}>${html}</td>`;
+}
+function renderCompras(conError){
+  if(!DB.user)return;
+  q("#rcV5").hidden=DB.v5;
+  const E=RC.excel,T=RC.txt,R=RC.res;
+  /* encabezado: empresa y periodo */
+  const e=rcEmpresa();
+  const per=(E&&E.periodo)||(R&&R.periodo)||(T&&T.periodo)||"";
+  q("#rcTitulo").innerHTML=e?`${punto(colorDe(e))} ${escH(e.nombre)}`:E&&E.razon?escH(E.razon):"Registro de Compras";
+  const ruc=(E&&E.ruc)||(R&&R.ruc)||"";
+  q("#rcSub").textContent=ruc||per?[ruc&&`RUC ${ruc}`,per&&`Periodo ${perLabel(per).toUpperCase()}`,E&&E.moneda&&`Expresado en ${E.moneda.toLowerCase()}`].filter(Boolean).join(" · "):"Cruza el Registro de Compras de CONCAR con el TXT del Validador de comprobantes de SUNAT";
+  const re=q("#rcEmpresa");re.hidden=!(E&&ruc&&!e);if(!re.hidden)re.innerHTML=`<span class="chip warn">Empresa no registrada</span> <button class="linkbtn" data-go="empresas">Agregarla en Empresas</button>`;
+  /* archivos */
+  const fi=(box,nombre,x,detalle)=>{if(!x){if(!conError){q(box).hidden=true}return}q(box).hidden=false;q(box).className="rc-info";q(box).innerHTML=detalle;q(nombre).textContent=x.archivo};
+  if(!E&&!conError)q("#rcExcelNombre").textContent="Registro de Compras de CONCAR (Formato 8.1, .xlsx)";
+  if(!T&&!conError)q("#rcTxtNombre").textContent="Resultado de la consulta masiva de SUNAT, separado por «|»";
+  fi("#rcExcelInfo","#rcExcelNombre",E,E&&`<b>${E.filas.length}</b> comprobante(s) · hoja «${escH(E.hoja)}» desde la fila ${E.primeraFila} · periodo ${E.periodo?perLabel(E.periodo).toLowerCase():"no indicado"} · cargado ${fechaHora(E.cargadoEn)}${E.problemas.length?`<div class="rc-warn">${E.problemas.length} fila(s) con datos incompletos: ${escH(E.problemas.slice(0,3).join(" · "))}${E.problemas.length>3?"…":""}</div>`:""}`);
+  fi("#rcTxtInfo","#rcTxtNombre",T,T&&`<b>${T.lineas.length}</b> línea(s) leída(s) · fechas de ${perLabel(T.periodo).toLowerCase()} · cargado ${fechaHora(T.cargadoEn)}${T.errores.length?`<div class="rc-warn">${T.errores.length} línea(s) no se pudieron leer: ${escH(T.errores.slice(0,3).map(x=>`línea ${x.n}: ${x.msg}`).join(" · "))}${T.errores.length>3?"…":""}</div>`:""}${E&&E.periodo&&T.periodo!==E.periodo?`<div class="rc-warn">Las fechas del TXT son mayormente de ${perLabel(T.periodo).toLowerCase()} y el registro es de ${perLabel(E.periodo).toLowerCase()}: revisa que sean de la misma empresa y periodo.</div>`:""}`);
+  const listo=!!(E&&T);
+  q("#rcValidar").disabled=!listo;
+  q("#rcEstadoCarga").textContent=R?(R.desdeHistorial?"Validación guardada (solo lectura). Carga los archivos para validar de nuevo."
+      :`Validado ${fechaHora(R.validadoEn)} con tolerancia S/ ${R.tol.toFixed(2)}${RC.guardado?" · guardado en el historial":DB.v5?"":" · solo en esta pestaña (falta la actualización v5)"}`)
+    :listo?"Listo: pulsa «Validar comprobantes».":!E&&!T?"Carga los dos archivos para habilitar la validación.":!E?"Falta el Registro de Compras (Excel).":"Falta el TXT del validador.";
+  q("#rcVacio").hidden=!!R;q("#rcTrabajo").hidden=!R;
+  renderRcHistorial();
+  if(!R)return;
+  const s=R.resumen;
+  const kpi=(t,v,sub,cl,f)=>`<button type="button" class="kpi-btn${q("#rcFRes").value===f&&f?" activo":""}" ${f!=null?`data-rcf="${f}"`:"disabled"}><div class="eyebrow">${t}</div><div class="v"${cl?` style="color:var(--${cl})"`:""}>${v}</div><div class="s">${sub}</div></button>`;
+  q("#rcKpis").innerHTML=(R.desdeHistorial?`<div class="rc-hist-aviso">Viendo la validación guardada el ${fechaHora(R.validadoEn)} por ${escH(R.usuario)} · ${escH(R.archivos)} <button class="linkbtn" id="rcCerrarHist">Cerrar</button></div>`:"")
+    +kpi("Registro (Excel)",s.excel,"comprobantes importados",null,"")+kpi("Validador (TXT)",s.txt,"líneas leídas",null,null)
+    +kpi("Coinciden",`${s.coincide} <small>${s.pct}%</small>`,"RUC, tipo, serie, número, fecha e importe","ok","coincide")
+    +kpi("Diferencia de importe",s.dif_importe,"importe total distinto",s.dif_importe?"bad":"","dif_importe")
+    +kpi("Diferencia de fecha",s.dif_fecha,"fecha de emisión distinta",s.dif_fecha?"bad":"","dif_fecha")
+    +kpi("No encontrados en TXT",s.no_txt,"están en el Excel, no en el TXT",s.no_txt?"warn":"","no_txt")
+    +kpi("Solo en TXT",s.solo_txt,"no figuran en el registro",s.solo_txt?"warn":"","solo_txt")
+    +kpi("Duplicados",s.duplicado,"clave repetida en un archivo",s.duplicado?"warn":"","duplicado")
+    +kpi("Estado observado",s.observado,"no ACEPTADO, ACTIVO o HABIDO",s.observado?"bad":"","observado");
+  renderRcAlertas();
+  /* opciones de filtros */
+  const tipos=[...new Set(R.filas.map(r=>rcTipo(r.tipo)).filter(Boolean))].sort();
+  const ft=q("#rcFTipo"),vt=ft.value;ft.innerHTML=`<option value="">Todos</option>`+tipos.map(t=>`<option value="${escH(t)}">${escH(t)}${TIPO_CP[t]?" · "+escH(TIPO_CP[t]):""}</option>`).join("");ft.value=tipos.includes(vt)?vt:"";
+  const fr=q("#rcFRes"),vr=fr.value;fr.innerHTML=`<option value="">Todos</option>`+Object.entries(RC_RES).map(([k,[,t]])=>`<option value="${k}">${t}</option>`).join("");fr.value=vr;
+  const provs=new Map();for(const r of R.filas)if(r.ruc)provs.set(r.ruc,r.proveedor||provs.get(r.ruc)||"");
+  q("#rcProveedores").innerHTML=[...provs].map(([r,n])=>`<option value="${escH(r)}">${escH(n)}</option>`).join("");
+  renderRcTabla();
+}
+function renderRcTabla(){
+  const R=RC.res;if(!R)return;
+  const filas=rcOrdenar(rcFiltrar());RC.vista=filas;
+  q("#rcCabecera").innerHTML=RC_COLS.map(([k,t,n])=>`<th${n?' class="num"':""} aria-sort="${RC.orden.col===k?(RC.orden.dir>0?"ascending":"descending"):"none"}"><button type="button" class="th-sort" data-rcsort="${k}">${t}<span aria-hidden="true">${RC.orden.col===k?(RC.orden.dir>0?" ▲":" ▼"):""}</span></button></th>`).join("");
+  q("#rcConteo").textContent=`${filas.length} de ${R.filas.length} fila(s)${filas.length!==R.filas.length?" con los filtros elegidos":""}.`;
+  q("#rcFilas").innerHTML=filas.length?filas.map(r=>`<tr class="rc-fila rc-${r.resultado}" tabindex="0" data-rcdet="${R.filas.indexOf(r)}">${RC_COLS.map(([k])=>rcCelda(r,k)).join("")}</tr>`).join(""):`<tr class="empty-row"><td colspan="${RC_COLS.length}">Ningún comprobante coincide con los filtros.</td></tr>`;
+}
+const RC_ALERTA={
+  dif_importe:["bad","El importe del registro no coincide con el del validador","Puede ser un error de digitación, un tipo de cambio distinto o una nota de crédito o débito registrada por otro monto.","Compara con el comprobante (XML o PDF) y corrige el registro si corresponde."],
+  dif_fecha:["bad","La fecha de emisión no coincide","El comprobante existe, pero con otra fecha de emisión en SUNAT.","Corrige la fecha en el registro; si la consulta se hizo con otra fecha, vuelve a generarla."],
+  observado:["bad","Estado o condición observada","SUNAT informa un estado distinto de ACEPTADO o AUTORIZADO, o un contribuyente que no está ACTIVO o HABIDO.","Revisa cada caso con el área contable antes de usarlo como sustento del gasto o del crédito fiscal."],
+  no_txt:["warn","No están en el TXT del validador","El TXT no tiene una línea con el mismo RUC, tipo, serie y número. Puede que no se incluyeran en la consulta masiva o que la serie o el número difieran. No significa que el comprobante sea inválido.","Revisa si se enviaron en la consulta; puedes generar el TXT de consulta en Validación SUNAT."],
+  solo_txt:["warn","Están en el TXT, pero no en el registro","SUNAT validó comprobantes que no figuran en este Registro de Compras.","Revisa si falta registrarlos en CONCAR o si son de otro periodo o empresa."],
+  duplicado:["warn","Claves repetidas","El mismo RUC, tipo, serie y número aparece más de una vez en el Excel o en el TXT. No se eliminó ni se fusionó ninguna fila.","Revisa si es un registro doble y corrígelo en el origen."],
+  incompleto:["warn","Filas con datos incompletos","Faltan el RUC de 11 dígitos del proveedor, la serie o el número, y no se puede formar la clave de comparación.","Completa esos datos en el registro y vuelve a cargarlo."]
+};
+function renderRcAlertas(){
+  const R=RC.res,box=q("#rcAlertas"),s=R.resumen;
+  const items=Object.entries(RC_ALERTA).map(([k,a])=>[k,a,s[k]]).filter(x=>x[2]);
+  const estados={};for(const r of R.filas)if(r.flags.includes("observado"))for(const [k,v] of [["estado",r.estado],["condicion",r.condicion],["domicilio",r.domicilio]])if(v&&!RC_OK[k].includes(v))estados[v]=(estados[v]||0)+1;
+  const extra=[];
+  if(RC.txt&&RC.txt.errores.length)extra.push(`<article class="alerta alerta-warn"><div class="alerta-head"><span class="chip warn">${RC.txt.errores.length}</span><b>Líneas del TXT que no se pudieron leer</b></div><p>${RC.txt.errores.slice(0,6).map(x=>`Línea ${x.n}: ${escH(x.msg)}`).join(" · ")}${RC.txt.errores.length>6?"…":""}</p><p class="note"><b>Qué hacer:</b> revisa esas líneas en el TXT; no se usaron en la comparación.</p></article>`);
+  box.hidden=!items.length&&!extra.length;
+  box.innerHTML=box.hidden?"":`<div class="alertas-head"><div><h2>Alertas de la validación</h2><p class="note" style="margin:2px 0 0">Qué revisar y por qué. Pulsa «Ver comprobantes» para filtrar la tabla.</p></div></div>
+    <div class="alertas-lista">${items.map(([k,[nv,t,p,a],n])=>`<article class="alerta alerta-${nv}"><div class="alerta-head"><span class="chip ${nv}">${n}</span><b>${escH(t)}</b><button type="button" class="linkbtn" data-rcf="${k}">Ver comprobantes</button></div>
+      <p>${escH(p)}${k==="observado"&&Object.keys(estados).length?` Valores recibidos: ${Object.entries(estados).map(([v,c])=>`<b>${escH(v)}</b> (${c})`).join(", ")}.`:""}</p><p class="note"><b>Qué hacer:</b> ${escH(a)}</p></article>`).join("")}${extra.join("")}</div>`;
+}
+function rcDetalle(i){
+  const r=RC.res.filas[i];if(!r)return;
+  const f=r.origen==="excel"&&RC.excel&&!RC.res.desdeHistorial?RC.excel.filas.find(x=>x.fila===r.fila):null;
+  const x=r.lineas.map(n=>RC.txt&&!RC.res.desdeHistorial?RC.txt.lineas.find(z=>z.linea===n):null).filter(Boolean);
+  q("#dlgRcEyebrow").textContent=r.origen==="txt"?`Solo en el TXT · línea ${r.lineas[0]}`:`Registro de Compras · fila ${r.fila}${r.corr?` · ${r.corr}`:""}`;
+  q("#dlgRcTitulo").textContent=`${rcTipo(r.tipo)} ${r.serie}-${r.numero}`;
+  const cmp=(t,a,b,ok)=>`<tr><th>${t}</th><td class="mono">${a===""||a==null?"—":escH(a)}</td><td class="mono">${b===""||b==null?"—":escH(b)}</td><td>${ok==null?"":ok?'<span class="chip ok">Coincide</span>':'<span class="chip bad">Distinto</span>'}</td></tr>`;
+  const hay=r.origen==="excel"&&r.lineas.length;
+  const [cl,tx]=RC_RES[r.resultado];
+  q("#dlgRcCuerpo").innerHTML=`<div><span class="chip ${cl}">${tx}</span> ${r.flags.map(fl=>`<span class="chip muted">${escH(RC_FLAG[fl])}</span>`).join(" ")}${r.nota?` <span class="note">${escH(r.nota)}</span>`:""}</div>
+    <div class="scroll"><table class="rc-cmp"><thead><tr><th>Dato</th><th>Registro (Excel)</th><th>Validador (TXT)</th><th></th></tr></thead><tbody>
+      ${cmp("RUC proveedor",r.origen==="txt"?"":r.ruc,hay||r.origen==="txt"?r.ruc:"",hay?true:null)}
+      ${cmp("Proveedor",r.proveedor,"",null)}
+      ${cmp("Tipo",r.origen==="txt"?"":r.tipo,hay||r.origen==="txt"?(x[0]?x[0].tipo:r.tipo):"",hay?true:null)}
+      ${cmp("Serie",r.origen==="txt"?"":r.serie,hay||r.origen==="txt"?(x[0]?x[0].serie:r.serie):"",hay?true:null)}
+      ${cmp("Número",r.origen==="txt"?"":r.numero,hay||r.origen==="txt"?(x[0]?x[0].numero:r.numero):"",hay?true:null)}
+      ${cmp("Fecha de emisión",f?f.fechaOrig||r.fechaX:r.fechaX,x[0]?x[0].fecha:r.fechaT,hay?!r.flags.includes("dif_fecha"):null)}
+      ${cmp("Importe total",r.totalX==null?"":(f&&f.totalOrig)||money(r.totalX),r.totalT==null?"":(x[0]?x[0].importeOrig:money(r.totalT)),hay?!r.flags.includes("dif_importe"):null)}
+      ${hay&&r.dif?`<tr><th>Diferencia</th><td colspan="3" class="mono">${money(r.dif)} (tolerancia S/ ${RC.res.tol.toFixed(2)})${r.flags.includes("moneda")?` · comparado como ${money(Math.abs(r.totalX))} ÷ T.C. ${r.tc}`:""}</td></tr>`:""}
+      ${cmp("Estado del comprobante","",r.estado,r.estado?RC_OK.estado.includes(r.estado):null)}
+      ${cmp("Condición del contribuyente","",r.condicion,r.condicion?RC_OK.condicion.includes(r.condicion):null)}
+      ${cmp("Condición de domicilio","",r.domicilio,r.domicilio?RC_OK.domicilio.includes(r.domicilio):null)}
+    </tbody></table></div>
+    ${x.length?`<div><div class="eyebrow">Línea${x.length>1?"s":""} del TXT</div>${x.map(z=>`<div class="mono rc-linea">${z.linea}: ${escH([z.ruc,z.tipo,z.serie,z.numero,z.fecha,z.importeOrig,z.estado,z.condicion,z.domicilio,...z.extra].join("|"))}|</div>`).join("")}</div>`:""}
+    ${f?`<details><summary>Todas las columnas del registro (fila ${f.fila})</summary><div class="scroll"><table class="rc-campos"><tbody>${f.campos.map(([k,v])=>`<tr><th>${escH(k)}</th><td class="mono">${v?escH(v):'<span class="note">vacío</span>'}</td></tr>`).join("")}</tbody></table></div></details>`:RC.res.desdeHistorial?`<p class="note">Validación guardada: el detalle de todas las columnas solo está disponible con los archivos cargados.</p>`:""}`;
+  q("#dlgRc").showModal();
+}
+/* ---- Exportación a Excel ---- */
+async function rcExportar(soloFiltrados){
+  const R=RC.res;if(!R)return;
+  const filas=soloFiltrados?(RC.vista||rcFiltrar()):rcOrdenar(R.filas);
+  if(!filas.length){aviso("No hay filas para exportar con estos filtros");return}
+  const e=rcEmpresa(),razon=(e&&e.nombre)||(RC.excel&&RC.excel.razon)||R.razon||"EMPRESA",per=(RC.excel&&RC.excel.periodo)||R.periodo||(RC.txt&&RC.txt.periodo)||"";
+  const titulo=`${razon.toUpperCase()} - VALIDACION DEL REGISTRO DE COMPRAS - ${perLabel(per).toUpperCase()}`;
+  const filtro=soloFiltrados?rcDescFiltros():"";
+  const cols=[{h:"Correlativo",w:14},{h:"RUC",w:14,tipo:"entero"},{h:"Proveedor",w:34,al:"left",wrap:true},{h:"Tipo",w:7},{h:"Serie",w:8},{h:"Número",w:12},{h:"Fecha Excel",w:12,tipo:"fecha"},{h:"Fecha TXT",w:12,tipo:"fecha"},
+    {h:"Total Excel",w:13,tipo:"importe"},{h:"Total TXT",w:13,tipo:"importe"},{h:"Diferencia",w:11,tipo:"importe"},{h:"Estado",w:13},{h:"Condición contribuyente",w:14},{h:"Condición domicilio",w:13},{h:"Resultado",w:20},{h:"Observaciones",w:40,al:"left",wrap:true}];
+  const fila=r=>[r.origen==="txt"?`TXT línea ${r.lineas[0]}`:(r.corr||`fila ${r.fila}`),r.ruc,r.proveedor,r.tipo,r.serie,r.numero,r.fechaX,r.fechaT,r.totalX,r.totalT,r.dif||(r.dif===0?0:""),r.estado,r.condicion,r.domicilio,RC_RES[r.resultado][1],
+    [...r.flags.map(f=>RC_FLAG[f]),r.nota].filter(Boolean).join(" · ")];
+  const color=lista=>(k,i)=>{const r=lista[k];if(i===14)return r.resultado==="coincide"?XL.verde:RC_RES[r.resultado][0]==="bad"?XL.rojo:XL.ambar;
+    if((i===6||i===7)&&r.flags.includes("dif_fecha"))return XL.rojo;if((i>=8&&i<=10)&&r.flags.includes("dif_importe"))return XL.rojo;
+    if(i>=11&&i<=13){const v=[r.estado,r.condicion,r.domicilio][i-11];const k2=["estado","condicion","domicilio"][i-11];if(v&&!RC_OK[k2].includes(v))return XL.rojo}return null};
+  const s=soloFiltrados?resumenCruce(filas,filas.filter(r=>r.origen==="excel").length,filas.filter(r=>r.totalT!=null).length):R.resumen;
+  const resumen=[["Empresa",razon],["RUC",(RC.excel&&RC.excel.ruc)||R.ruc||""],["Periodo",perLabel(per).toUpperCase()],["Registro de Compras (Excel)",`${(RC.excel&&RC.excel.archivo)||R.archivoExcel||""}${RC.excel?` · cargado ${fechaHora(RC.excel.cargadoEn)}`:""}`],
+    ["Validador (TXT)",`${(RC.txt&&RC.txt.archivo)||R.archivoTxt||""}${RC.txt?` · cargado ${fechaHora(RC.txt.cargadoEn)}`:""}`],["Validado",`${fechaHora(R.validadoEn)} por ${R.usuario||""}`],["Tolerancia de importe",`S/ ${R.tol.toFixed(2)}`],
+    ...(soloFiltrados?[["Filtro aplicado",filtro]]:[]),
+    ["Comprobantes del registro (Excel)",s.excel],["Líneas del validador (TXT)",s.txt],["Coinciden / validados",`${s.coincide} (${s.pct}%)`],["Diferencia de importe",s.dif_importe],["Diferencia de fecha",s.dif_fecha],
+    ["No encontrados en TXT",s.no_txt],["Solo en TXT",s.solo_txt],["Duplicados",s.duplicado],["Estado observado",s.observado],["Datos incompletos",s.incompleto]];
+  const difs=filas.filter(r=>r.resultado!=="coincide");
+  const base=`VALIDACION_COMPRAS_${nombreArchivo(razon)}_${per}${soloFiltrados?"_FILTRADO":""}.xlsx`;
+  await exportarFormato(base,[
+    {nombre:"Resumen",titulo,subtitulo:soloFiltrados?`Solo filas filtradas: ${filtro}`:"",cols:[{h:"Concepto",w:36,al:"left",negrita:true},{h:"Valor",w:70,al:"left",wrap:true}],filas:resumen.map(([a,b])=>[a,String(b)])},
+    {nombre:"Detalle",titulo,subtitulo:filtro?`Filtro: ${filtro}`:"",cols,filas:filas.map(fila),color:color(filas)},
+    {nombre:"Diferencias",titulo:`${titulo} - DIFERENCIAS`,cols,filas:difs.map(fila),color:color(difs)}
+  ]);
+}
+function rcDescFiltros(){
+  const p=[];const fr=q("#rcFRes").value;if(fr)p.push(`resultado ${RC_RES[fr][1]}`);if(q("#rcFProv").value.trim())p.push(`proveedor «${q("#rcFProv").value.trim()}»`);
+  if(q("#rcFTipo").value)p.push(`tipo ${q("#rcFTipo").value}`);if(q("#rcFDesde").value)p.push(`desde ${q("#rcFDesde").value.split("-").reverse().join("/")}`);
+  if(q("#rcFHasta").value)p.push(`hasta ${q("#rcFHasta").value.split("-").reverse().join("/")}`);if(q("#rcFBuscar").value.trim())p.push(`serie/número «${q("#rcFBuscar").value.trim()}»`);
+  return p.join(" · ")||"sin filtros";
+}
+/* ---- Historial ---- */
+function renderRcHistorial(){
+  const tb=q("#rcHistFilas");if(!tb)return;
+  if(!DB.v5){q("#rcHistNota").textContent="El historial se activa al ejecutar supabase_actualizacion_v5.sql en Supabase.";tb.innerHTML=`<tr class="empty-row"><td colspan="8">Sin historial: falta la actualización v5 de la base de datos.</td></tr>`;return}
+  const ruc=(RC.excel&&RC.excel.ruc)||(RC.res&&RC.res.ruc)||"";
+  const todas=q("#rcHistTodas").checked||!ruc;
+  const lista=RC.historial.filter(h=>todas||h.ruc_empresa===ruc);
+  q("#rcHistNota").textContent=`Cada validación se guarda con la empresa, el periodo, los archivos, la fecha y el usuario.${todas?"":" Mostrando solo esta empresa."}`;
+  tb.innerHTML=lista.length?lista.slice(0,60).map(h=>{const e=DB.empresas.find(x=>x.ruc===h.ruc_empresa);const s=h.resumen||{};return `<tr${RC.res&&RC.res.histId===h.id?' class="sel"':""}>
+    <td class="note">${fechaHora(h.creado_en)}</td><td>${e?punto(colorDe(e))+" "+escH(e.nombre):escH(h.razon_social||h.ruc_empresa)}</td><td>${perLabel(h.periodo)}</td>
+    <td class="wrap note" style="max-width:260px">${escH(h.archivo_excel)}<br>${escH(h.archivo_txt)}</td><td class="num">${s.excel??"—"}</td><td class="num">${s.coincide??"—"}${s.pct!=null?` <span class="note">(${s.pct}%)</span>`:""}</td>
+    <td class="note">${escH(h.usuario_email||"")}</td>
+    <td style="white-space:nowrap"><button class="btn ghost sm" type="button" data-rchist="${h.id}">Ver</button>${DB.user&&h.usuario_id===DB.user.id?` <button class="linkbtn bad" type="button" data-rchistdel="${h.id}" aria-label="Eliminar validación">Eliminar</button>`:""}</td></tr>`}).join("")
+    :`<tr class="empty-row"><td colspan="8">${todas?"Todavía no hay validaciones guardadas.":"Esta empresa todavía no tiene validaciones guardadas."}</td></tr>`;
+}
+async function rcAbrirHistorial(id){
+  const h=RC.historial.find(x=>x.id===id);if(!h)return;
+  const {data,error}=await sb.from("validaciones_compras").select("resultados").eq("id",id).single();
+  if(error){aviso("No se pudo abrir: "+mensajeError(error));return}
+  if(!data||!Array.isArray(data.resultados)||!data.resultados.length){aviso("Esta validación guardada no tiene el detalle de comprobantes");return}
+  RC.excel=null;RC.txt=null;
+  RC.res={filas:(data.resultados||[]).map(r=>({flags:[],lineas:[],...r})),tol:+h.tolerancia,validadoEn:h.creado_en,usuario:h.usuario_email,resumen:h.resumen,desdeHistorial:true,histId:id,
+    ruc:h.ruc_empresa,razon:h.razon_social,periodo:h.periodo,archivoExcel:h.archivo_excel,archivoTxt:h.archivo_txt,archivos:`${h.archivo_excel} · ${h.archivo_txt}`};
+  RC.guardado=id;["#rcFRes","#rcFProv","#rcFTipo","#rcFDesde","#rcFHasta","#rcFBuscar"].forEach(s=>q(s).value="");
+  renderCompras();q("#rcTrabajo").scrollIntoView({behavior:"smooth",block:"start"});
+}
+async function rcEliminarHistorial(id){
+  if(!await confirmar("Eliminar validación","Se eliminará del historial esta validación del Registro de Compras. Los archivos originales no se tocan.","Eliminar"))return;
+  const {error}=await sb.from("validaciones_compras").delete().eq("id",id);
+  if(error){aviso("No se pudo eliminar: "+mensajeError(error));return}
+  RC.historial=RC.historial.filter(x=>x.id!==id);if(RC.res&&RC.res.histId===id){RC.res=null}renderCompras();aviso("Validación eliminada del historial");
+}
+function rcLimpiar(){
+  RC.excel=null;RC.txt=null;RC.res=null;RC.guardado=null;q("#rcExcel").value="";q("#rcTxt").value="";
+  ["#rcExcelInfo","#rcTxtInfo"].forEach(s=>q(s).hidden=true);
+  ["#rcFRes","#rcFProv","#rcFTipo","#rcFDesde","#rcFHasta","#rcFBuscar"].forEach(s=>q(s).value="");renderCompras();
+}
+function enlazarCompras(){
+  q("#rcExcel").addEventListener("change",e=>{const f=e.target.files[0];if(f)rcCargarExcel(f);e.target.value=""});
+  q("#rcTxt").addEventListener("change",e=>{const f=e.target.files[0];if(f)rcCargarTxt(f);e.target.value=""});
+  for(const [id,fn] of [["#rcDropExcel",rcCargarExcel],["#rcDropTxt",rcCargarTxt]]){
+    const d=q(id);d.addEventListener("dragover",e=>{e.preventDefault();d.classList.add("over")});d.addEventListener("dragleave",()=>d.classList.remove("over"));
+    d.addEventListener("drop",e=>{e.preventDefault();d.classList.remove("over");const f=e.dataTransfer.files[0];if(f)fn(f)});
+  }
+  q("#rcValidar").addEventListener("click",rcValidar);
+  q("#rcLimpiar").addEventListener("click",rcLimpiar);
+  q("#rcTol").addEventListener("change",()=>{const t=q("#rcTol");if(!(+t.value>=0))t.value="0.01";if(+t.value>1)t.value="1";if(RC.res&&!RC.res.desdeHistorial)rcValidar()});
+  ["#rcFRes","#rcFTipo","#rcFDesde","#rcFHasta"].forEach(s=>q(s).addEventListener("change",()=>{renderCompras()}));
+  ["#rcFProv","#rcFBuscar"].forEach(s=>q(s).addEventListener("input",renderRcTabla));
+  q("#rcFLimpiar").addEventListener("click",()=>{["#rcFRes","#rcFProv","#rcFTipo","#rcFDesde","#rcFHasta","#rcFBuscar"].forEach(s=>q(s).value="");renderCompras()});
+  q("#rcXlsTodo").addEventListener("click",()=>rcExportar(false));
+  q("#rcXlsFiltro").addEventListener("click",()=>rcExportar(true));
+  q("#rcHistTodas").addEventListener("change",renderRcHistorial);
+  q("#sec-compras").addEventListener("click",e=>{
+    const s=e.target.closest("[data-rcsort]");if(s){const k=s.dataset.rcsort;RC.orden=RC.orden.col===k?{col:k,dir:-RC.orden.dir}:{col:k,dir:1};renderRcTabla();return}
+    const f=e.target.closest("[data-rcf]");if(f){q("#rcFRes").value=q("#rcFRes").value===f.dataset.rcf?"":f.dataset.rcf;renderCompras();q("#rcFilas").closest("section").scrollIntoView({behavior:"smooth",block:"start"});return}
+    const h=e.target.closest("[data-rchist]");if(h){rcAbrirHistorial(+h.dataset.rchist);return}
+    const hd=e.target.closest("[data-rchistdel]");if(hd){rcEliminarHistorial(+hd.dataset.rchistdel);return}
+    if(e.target.closest("#rcCerrarHist")){RC.res=null;renderCompras();return}
+    const tr=e.target.closest("[data-rcdet]");if(tr)rcDetalle(+tr.dataset.rcdet);
+  });
+  q("#rcFilas").addEventListener("keydown",e=>{const tr=e.target.closest("[data-rcdet]");if(tr&&(e.key==="Enter"||e.key===" ")){e.preventDefault();rcDetalle(+tr.dataset.rcdet)}});
+}
+
+/* ---------- 8f. Imagen de portada del inicio de sesión ----------
+   Se guarda en Supabase Storage (espacio público «portada») para que se vea antes de iniciar sesión.
+   La imagen se reduce en el navegador (máx. 1920 px, JPG) antes de subirla. */
+const PORTADA={bucket:"portada",archivo:"portada.jpg",max:10*1024*1024,lado:1920};
+let portadaVersion=Math.floor(Date.now()/60000);
+function urlPortada(){
+  if(!sb)return null;
+  const {data}=sb.storage.from(PORTADA.bucket).getPublicUrl(PORTADA.archivo);
+  const u=data&&data.publicUrl;if(!u)return null;
+  return /^https?:/.test(u)?`${u}${u.includes("?")?"&":"?"}v=${portadaVersion}`:u;
+}
+let portadaActual=null;
+function aplicarPortada(url){
+  portadaActual=url||null;
+  const val=url?`url("${url.replace(/"/g,"%22")}")`:"";
+  const lb=document.querySelector(".login-brand");
+  if(lb){if(val){lb.style.setProperty("--portada",val);lb.classList.add("con-portada")}else{lb.style.removeProperty("--portada");lb.classList.remove("con-portada")}}
+  const pv=q("#portadaVista");if(pv){if(val)pv.style.setProperty("--portada",val);else pv.style.removeProperty("--portada")}
+  if(pv){const t=pv.querySelector(".pv-txt");if(t)t.classList.toggle("pv-def",!val&&fotoLoginOk)}
+  const st=q("#portadaEstado");if(st&&!st.dataset.fijo)st.textContent=val?"Portada personalizada activa.":fotoLoginOk?"Sin imagen propia: se muestra la foto predeterminada de Lima.":"Sin imagen: se muestra la ilustración de INORDER.";
+  const qb=q("#portadaQuitar");if(qb)qb.disabled=!val;
+}
+/* foto predeterminada de la pantalla de inicio (Unsplash); si no carga, queda la ilustración */
+const FOTO_LOGIN="https://images.unsplash.com/photo-1730063527014-479bdcd9d836?auto=format&fit=crop&w=1920&q=70";
+let fotoLoginOk=false;
+function cargarFotoLogin(){
+  const img=new Image();
+  img.onload=()=>{fotoLoginOk=true;const lb=document.querySelector(".login-brand");if(lb)lb.classList.add("con-foto");
+    aplicarPortada(portadaActual)};
+  img.onerror=()=>{fotoLoginOk=false};
+  img.src=FOTO_LOGIN;
+}
+function cargarPortada(){
+  const u=urlPortada();if(!u){aplicarPortada(null);return Promise.resolve(false)}
+  return new Promise(ok=>{const img=new Image();img.onload=()=>{aplicarPortada(u);ok(true)};img.onerror=()=>{aplicarPortada(null);ok(false)};img.src=u});
+}
+/* reduce la imagen a 1920 px como máximo y la convierte a JPG */
+function reducirImagen(file){
+  return new Promise((ok,ko)=>{
+    const url=URL.createObjectURL(file),img=new Image();
+    img.onload=()=>{
+      const k=Math.min(1,PORTADA.lado/Math.max(img.naturalWidth,img.naturalHeight));
+      const w=Math.round(img.naturalWidth*k),h=Math.round(img.naturalHeight*k);
+      const c=document.createElement("canvas");c.width=w;c.height=h;const g=c.getContext("2d");
+      g.fillStyle="#0d2b28";g.fillRect(0,0,w,h);g.drawImage(img,0,0,w,h);URL.revokeObjectURL(url);
+      c.toBlob(b=>b?ok({blob:b,w,h}):ko(new Error("No se pudo procesar la imagen")),"image/jpeg",0.84);
+    };
+    img.onerror=()=>{URL.revokeObjectURL(url);ko(new Error("El archivo no es una imagen válida"))};
+    img.src=url;
+  });
+}
+async function subirPortada(file){
+  const st=q("#portadaEstado");q("#portadaSql").hidden=true;
+  if(!/^image\/(jpeg|png|webp)$/.test(file.type)){aviso("La portada debe ser una imagen JPG, PNG o WEBP");return}
+  if(file.size>PORTADA.max){aviso(`La imagen pesa ${(file.size/1048576).toFixed(1)} MB; el máximo es 10 MB`);return}
+  st.dataset.fijo="1";st.textContent="Preparando la imagen…";
+  try{
+    const {blob,w,h}=await reducirImagen(file);
+    if(w<800)aviso("La imagen es pequeña: puede verse borrosa en pantallas grandes");
+    st.textContent="Subiendo…";
+    const {error}=await sb.storage.from(PORTADA.bucket).upload(PORTADA.archivo,blob,{upsert:true,contentType:"image/jpeg",cacheControl:"60"});
+    if(error)throw error;
+    portadaVersion=Date.now();delete st.dataset.fijo;
+    await cargarPortada();aviso(`Portada actualizada (${w} × ${h} px)`);
+  }catch(err){
+    delete st.dataset.fijo;const m=String(err&&err.message||err);
+    if(/bucket not found|not found|does not exist/i.test(m)){q("#portadaSql").hidden=false;st.textContent="Falta preparar el espacio para la imagen en Supabase."}
+    else if(/row-level security|policy|unauthorized|403/i.test(m)){q("#portadaSql").hidden=false;st.textContent="Supabase no permitió guardar la imagen."}
+    else st.textContent="No se pudo subir: "+m;
+    aviso("No se pudo guardar la portada");
+  }
+}
+async function quitarPortada(){
+  if(!await confirmar("Quitar imagen de portada","La pantalla de inicio volverá a mostrar la ilustración de INORDER.","Quitar"))return;
+  const {error}=await sb.storage.from(PORTADA.bucket).remove([PORTADA.archivo]);
+  if(error){aviso("No se pudo quitar: "+mensajeError(error));return}
+  portadaVersion=Date.now();aplicarPortada(null);aviso("Portada quitada");
+}
+
 /* ---------- 8d. Sugerencias y comentarios ---------- */
 const SUG_TIPO={sugerencia:["info","Sugerencia"],comentario:["muted","Comentario"],error:["bad","Reporte de error"],consulta:["warn","Consulta"]};
 const SUG_EST={nuevo:["info","Nuevo"],en_revision:["warn","En revisión"],resuelto:["ok","Resuelto"],descartado:["muted","Descartado"]};
@@ -2262,7 +2916,8 @@ async function copiaSeguridad(){
     const cod=DB.v2?await traerTodo("codigos_plame","*","id"):[];
     const [val,sug]=DB.v3?await Promise.all([traerTodo("validaciones_cpe","*","id"),traerTodo("sugerencias","*","id")]):[[],[]];
     const notas=DB.v4?await traerTodo("notas_periodo","*","id"):[];
-    descargar(new Blob([JSON.stringify({generado:new Date().toISOString(),version:APP_VERSION,empresas:emp,configuracion_empresa:cfg,ajustes_periodo:aj,exportaciones:exp,codigos_plame:cod,validaciones_cpe:val,sugerencias:sug,notas_periodo:notas},null,2)],{type:"application/json"}),`copia_inorder_plame_${new Date().toISOString().slice(0,10)}.json`);
+    const vcomp=DB.v5?await traerTodo("validaciones_compras","*","id"):[];
+    descargar(new Blob([JSON.stringify({generado:new Date().toISOString(),version:APP_VERSION,empresas:emp,configuracion_empresa:cfg,ajustes_periodo:aj,exportaciones:exp,codigos_plame:cod,validaciones_cpe:val,sugerencias:sug,notas_periodo:notas,validaciones_compras:vcomp},null,2)],{type:"application/json"}),`copia_inorder_plame_${new Date().toISOString().slice(0,10)}.json`);
     aviso("Copia de seguridad descargada");
   }catch(err){aviso(mensajeError(err))}
 }
@@ -2284,7 +2939,7 @@ function irA(sec){
   qa(".nav button").forEach(b=>{if(b.dataset.sec===sec)b.setAttribute("aria-current","page");else b.removeAttribute("aria-current")});
   q("#sidebar").classList.remove("open");q("#menuToggle").setAttribute("aria-expanded","false");
   if(location.hash!=="#"+sec)history.replaceState(null,"","#"+sec);
-  if(sec==="notas")renderNotas();if(sec==="sunat")renderSunat();
+  if(sec==="notas")renderNotas();if(sec==="sunat")renderSunat();if(sec==="compras")renderCompras();
   window.scrollTo(0,0);
 }
 function mostrarLogin(msg,tipo){
@@ -2318,6 +2973,9 @@ async function entrar(session){
     /* Versión 4: comentarios y recomendaciones por periodo */
     try{DB.notas=await traerTodo("notas_periodo","*","id");DB.v4=true}
     catch(err){if(/does not exist|schema cache|Could not find the table/i.test(String(err&&err.message)))DB.v4=false;else throw err}
+    /* Versión 5: historial del Registro de Compras (sin los resultados, que se leen al abrir cada uno) */
+    try{RC.historial=(await traerTodo("validaciones_compras","id,ruc_empresa,razon_social,periodo,archivo_excel,archivo_txt,cargado_excel_en,cargado_txt_en,tolerancia,resumen,usuario_id,usuario_email,creado_en","id")).sort((a,b)=>String(b.creado_en).localeCompare(String(a.creado_en)));DB.v5=true}
+    catch(err){if(/does not exist|schema cache|Could not find the table/i.test(String(err&&err.message)))DB.v5=false;else throw err}
     DB.empresas.splice(0,DB.empresas.length,...emp.map(empDeFila));
     DB.exportaciones=exp;
     const saved={ruc:prefs().ruc,settingsBy:{},over:{},rh:{}};
@@ -2332,7 +2990,7 @@ async function entrar(session){
   q("#cfgUltimo").textContent=fechaHora(DB.user.last_sign_in_at);q("#cfgDb").textContent=new URL(SUPABASE_URL).host;
   q("#bannerV2").hidden=DB.v2;
   q("#boot").hidden=true;q("#app").hidden=false;
-  renderPanel();renderEmpresas();renderFiltrosHistorial();renderHistorial();renderFiltrosCodigos();renderCodigos();renderSunat();renderSugerencias();renderNotas();
+  renderPanel();renderEmpresas();renderFiltrosHistorial();renderHistorial();renderFiltrosCodigos();renderCodigos();renderSunat();renderSugerencias();renderNotas();renderCompras();
   ENGINE.empresasCambiaron();
   irA(location.hash.slice(1)||"panel");
   ultimaActividad=Date.now();
@@ -2424,7 +3082,9 @@ function enlazarEventos(){
   q("#sunatValidar").addEventListener("click",()=>validarComprobantes(false));
   q("#sunatTodo").addEventListener("click",()=>validarComprobantes(true));
   q("#sunatCancelar").addEventListener("click",()=>{VAL.cancelar=true;aviso("Deteniendo después del lote en curso…")});
-  q("#sunatExcel").addEventListener("click",excelValidacion);
+  q("#sunatExcel").addEventListener("click",async()=>{const b=q("#sunatExcel");b.disabled=true;try{await excelValidacion()}finally{b.disabled=false}});
+  q("#sunatAlertas").addEventListener("click",e=>{const d=e.target.closest("[data-diag]");if(!d)return;VAL.diag=VAL.diag===d.dataset.diag?"":d.dataset.diag;renderSunat();if(VAL.diag)q("#sunatTabla").closest("section").scrollIntoView({behavior:"smooth",block:"start"})});
+  enlazarCompras();
   q("#sunatFiltro").addEventListener("change",renderSunat);q("#sunatBuscar").addEventListener("input",renderSunat);
   /* TXT para SUNAT */
   ["#txtLibro","#txtSoloPend"].forEach(s=>q(s).addEventListener("change",renderTxt));
@@ -2446,6 +3106,8 @@ function enlazarEventos(){
   document.addEventListener("change",e=>{const t=e.target.closest("[data-sug-estado]");if(t)estadoSug(+t.dataset.sugEstado,t.value);const n=e.target.closest("[data-nota-estado]");if(n)estadoNota(+n.dataset.notaEstado,n.checked)});
   /* configuración */
   q("#cfgTema").addEventListener("change",e=>{setPref("tema",e.target.value);aplicarTema()});
+  q("#portadaFile").addEventListener("change",e=>{const f=e.target.files[0];e.target.value="";if(f)subirPortada(f)});
+  q("#portadaQuitar").addEventListener("click",quitarPortada);
   q("#cfgInact").value=String(prefs().inactividad??30);
   q("#cfgInact").addEventListener("change",e=>setPref("inactividad",+e.target.value));
   q("#cfgBackup").addEventListener("click",copiaSeguridad);
@@ -2458,6 +3120,7 @@ async function iniciar(){
   if(!window.supabase||!window.XLSX||!window.JSZip){mostrarLogin("No se pudieron cargar las librerías necesarias. Revisa tu conexión a internet y recarga la página.");return}
   sb=window.supabase.createClient(SUPABASE_URL,SUPABASE_ANON_KEY,{auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:false}});
   sb.auth.onAuthStateChange(ev=>{if(ev==="SIGNED_OUT"&&DB.user&&!saliendo){saliendo=true;location.replace(location.pathname)}});
+  cargarPortada();cargarFotoLogin();
   const {data}=await sb.auth.getSession();
   if(data&&data.session)await entrar(data.session);
   else mostrarLogin(motivo,"info");
