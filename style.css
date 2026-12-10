@@ -688,3 +688,81 @@ dialog.drawer .modal-body{flex:1;overflow:auto;display:flex;flex-direction:colum
 .param-tbl input[type=text]{text-align:left;width:15em}
 .param-tbl td:first-child{min-width:200px}
 @media (max-width:760px){.ctx-per,.ctx-bar .ctx-info:not(.ctx-pasos-f){flex:1 1 40%}.ctx-per input{width:100%}}
+
+/* ---------- 21. Versión 8.1: Validación de Compras unificada, registro mal digitado y paleta completa ---------- */
+.rc-modos{grid-column:1/-1;margin:0;padding:0 16px 14px}
+#rcFRes{max-width:min(24em,100%)}
+.rc-filtros label.f{max-width:100%;min-width:0}
+.rc-txtsol{padding:12px 16px;display:flex;flex-direction:column;gap:10px}
+.rc-txtsol>summary{cursor:pointer;list-style-position:inside}
+.rc-txtsol[open]>summary{margin-bottom:6px}
+.fmt-t{font-size:.74rem;margin-top:2px;max-width:280px;line-height:1.3;white-space:normal}
+.fmt-t.fmt-bad{color:var(--bad)}
+.fmt-t.fmt-warn{color:var(--warn)}
+.rc-tabla td.fmt-bad{background:var(--bad-soft);color:var(--bad);font-weight:600}
+.rc-tabla td.fmt-warn{background:var(--warn-soft);color:var(--warn);font-weight:600}
+tr.rc-pendiente td:first-child{box-shadow:inset 3px 0 0 var(--info,#2563eb)}
+tr.rc-error td:first-child{box-shadow:inset 3px 0 0 var(--warn)}
+tr.rc-no_validable td:first-child{box-shadow:inset 3px 0 0 var(--line)}
+.kgrp-fmt{grid-column:1/-1;border-left:0;border-top:1px solid var(--line);background:color-mix(in srgb,var(--warn-soft) 45%,transparent)}
+.kgrp-3{grid-template-columns:repeat(3,minmax(0,1fr))}
+.fmt-box{border:1px solid var(--line);border-radius:8px;padding:10px 12px;background:var(--sunk)}
+.fmt-box ul{margin:6px 0 0;padding-left:18px;display:flex;flex-direction:column;gap:6px;font-size:.85rem}
+.fmt-box li.fmt-bad{color:var(--bad)}
+.fmt-box li.fmt-warn{color:var(--warn)}
+.fmt-box li .note{color:var(--muted)}
+.fmt-ej{display:block;margin-top:6px;font-size:.76rem;font-family:var(--mono,ui-monospace,monospace);color:var(--muted)}
+/* paleta de colores de las empresas: 20 familias × 7 tonos */
+#dlgEmpresa{width:min(680px,calc(100% - 24px))}
+.sw-grid{display:grid;grid-template-columns:repeat(20,minmax(0,1fr));gap:4px;max-width:600px}
+.sw-fam{display:flex;flex-direction:column;gap:4px}
+.sw-grid .swatch{width:100%;height:auto;aspect-ratio:1;min-width:12px;border-radius:4px;position:relative}
+.sw-grid .swatch.usado::after{content:"";position:absolute;right:2px;bottom:2px;width:5px;height:5px;border-radius:50%;background:#fff;box-shadow:0 0 0 1px rgba(0,0,0,.45)}
+.sw-grid .swatch[aria-pressed="true"]{outline:2px solid var(--fg);outline-offset:1px;z-index:1}
+.color-mas{display:flex;flex-wrap:wrap;gap:12px;align-items:center}
+.color-libre{display:inline-flex;align-items:center;gap:8px;font-size:.85rem;cursor:pointer}
+.color-hex{display:inline-flex;align-items:center;gap:6px;font-size:.85rem}
+.color-hex input{width:8.5em;font-family:var(--mono,ui-monospace,monospace);text-transform:uppercase}
+.color-hex input.invalido{border-color:var(--bad);background:var(--bad-soft)}
+#feColorUso:empty{display:none}
+@media (max-width:640px){.sw-grid{grid-template-columns:repeat(10,minmax(0,1fr))}.kgrp-3{grid-template-columns:1fr}}
+/* tabla de compras más compacta: que se vea la columna «Resultado» sin desplazar */
+.rc-tabla{font-size:.8rem}
+.rc-tabla th,.rc-tabla td{padding-left:7px;padding-right:7px}
+.rc-tabla td.wrap{min-width:130px;max-width:180px}
+.rc-tabla td:last-child{min-width:190px}
+.rc-tabla .chip{font-size:.7rem;padding:1px 7px}
+
+/* ---------- 22. Versión 9: logos, Asientos CONCAR, tipo de cambio y avisos por correo ---------- */
+.emp-logo{height:1.15em;width:auto;max-width:3.2em;object-fit:contain;vertical-align:-0.18em;border-radius:3px;background:#fff}
+.emp-logo.lg{height:34px;max-width:96px;padding:2px;border:1px solid var(--line);border-radius:6px}
+.emp-title .emp-logo{height:1.05em;max-width:4em;margin-right:4px}
+.emp-ini{display:inline-flex;align-items:center;justify-content:center;width:34px;height:34px;border-radius:8px;background:var(--c);color:var(--t);font-weight:700;font-size:.8rem;letter-spacing:.02em;flex:none}
+.emp-cell .emp-logo.lg{height:28px;max-width:72px}
+.ctx-logo{display:flex;align-items:center}
+.ctx-logo .emp-logo.lg{height:40px;max-width:110px}
+.logo-field{gap:6px}
+.logo-row{display:flex;gap:14px;align-items:center}
+.logo-vista{display:flex;align-items:center;justify-content:center;min-width:72px;min-height:56px;border:1px dashed var(--line);border-radius:8px;padding:6px;background:var(--sunk)}
+.logo-vista .emp-logo.lg{height:48px;max-width:140px}
+label.btn.disabled{opacity:.5;pointer-events:none}
+.avisos-set{border:1px solid var(--line);border-radius:8px;padding:10px 12px;display:flex;flex-direction:column;gap:6px}
+.avisos-set legend{font-size:.8rem;color:var(--muted);padding:0 4px}
+#correoForm .full{grid-column:1/-1}
+.concar-tbl{font-size:.8rem}
+.concar-tbl td{vertical-align:top}
+.concar-tbl tr.c-ini td{border-top:2px solid var(--line)}
+.concar-tbl tr.c-mal td{background:var(--bad-soft)}
+.concar-tbl tr.c-pend td{background:var(--warn-soft)}
+.concar-tbl select{max-width:260px;font-size:.78rem;margin-top:4px}
+.c-cta{font-family:var(--mono);font-size:.8rem;padding:2px 6px}
+.cfg-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(420px,1fr));gap:18px}
+.cfg-grid section{border:1px solid var(--line);border-radius:10px;padding:12px 14px;display:flex;flex-direction:column;gap:8px;min-width:0}
+.cfg-grid h3{margin:0;font-size:1rem}.cfg-grid h4{margin:6px 0 0;font-size:.85rem;color:var(--muted)}
+.cfg-grid .row{flex-wrap:wrap;gap:8px}
+.cfg-grid input{font-family:var(--mono)}
+.cfg-tbl{font-size:.8rem}
+#concarCuentas{display:flex;flex-direction:column;gap:12px}
+.kgrp-4{grid-template-columns:repeat(4,minmax(0,1fr))}
+@media (max-width:640px){.cfg-grid{grid-template-columns:1fr}.kgrp-4{grid-template-columns:1fr 1fr}.ctx-logo{display:none}}
+#sec-concar{--f-sec:var(--f-sugerencias)}
