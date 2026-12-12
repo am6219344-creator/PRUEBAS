@@ -68,6 +68,12 @@
       </div>
       <h2>Iniciar sesión</h2>
       <div class="alertbox bad" id="loginErr" role="alert" hidden></div>
+      <div class="alertbox pausa" id="loginPausa" role="alert" hidden>
+        <b>No hay conexión con la base de datos.</b>
+        <p>Si tu internet funciona, lo más probable es que Supabase haya <b>pausado el proyecto</b> porque no se usó en 7 días. Tus datos no se pierden. Para reactivarlo:</p>
+        <ol><li>Entra a <b>supabase.com</b> con tu cuenta y abre tu proyecto.</li><li>Pulsa <b>Restore project</b> (restaurar proyecto).</li><li>Espera unos minutos a que figure como activo y vuelve a ingresar aquí.</li></ol>
+        <p class="note" style="margin:0">Para que no vuelva a pasar, instala el «despertador» automático de GitHub (guía de la versión 9.1).</p>
+      </div>
       <div class="alertbox" id="configErr" hidden>
         <b>Falta conectar la base de datos.</b> Abre <span class="mono">script.js</span> y completa
         <span class="mono">SUPABASE_URL</span> y <span class="mono">SUPABASE_ANON_KEY</span> (el cuaderno de Google Colab lo hace por ti).
@@ -162,6 +168,7 @@
   <g fill="#fff"><circle cx="164" cy="92" r="3"/><circle cx="178" cy="92" r="3"/><circle cx="192" cy="92" r="3"/><circle cx="164" cy="103" r="3"/><circle cx="178" cy="103" r="3" opacity=".5"/></g>
 </svg>
       </section>
+      <section class="panel alertas" id="dashMant" hidden aria-label="Avisos de mantenimiento"></section>
       <section class="mod-grid" aria-label="Módulos">
           <button class="mod-card" data-go="exportar"><span class="mod-foto" aria-hidden="true"></span><span class="mod-ilu"><svg class="spot" viewBox="0 0 72 72" aria-hidden="true"><rect class="il-w il-l" x="6" y="10" width="34" height="44" rx="4"/><rect class="il-a" x="6" y="10" width="34" height="9" rx="4"/><rect class="il-a" x="6" y="15" width="34" height="4"/>
 <g class="il-s"><rect x="11" y="24" width="9" height="5" rx="1"/><rect x="23" y="24" width="12" height="5" rx="1"/><rect x="11" y="33" width="9" height="5" rx="1"/><rect x="23" y="33" width="12" height="5" rx="1"/><rect x="11" y="42" width="9" height="5" rx="1"/><rect x="23" y="42" width="12" height="5" rx="1"/></g>
@@ -489,6 +496,7 @@
           </section>
         </div>
         <div id="sunatVistaLibro" style="display:flex;flex-direction:column;gap:14px">
+        <section class="panel conteo" id="sunatConteoBox" aria-label="Conteo de comprobantes"></section>
         <section class="panel kpis" id="sunatKpis"></section>
         <section class="panel alertas" id="sunatAlertas" hidden aria-live="polite"></section>
         <div class="toolbar">
@@ -496,7 +504,7 @@
             <label class="f">Buscar<input type="search" id="sunatBuscar" placeholder="Serie, número, RUC o razón social" style="min-width:220px"></label>
             <label class="f">Mostrar<select id="sunatFiltro">
               <option value="">Todos</option><option value="pendiente">Pendientes y con error</option><option value="valido">Válidos</option>
-              <option value="observado">Observados</option><option value="no_validable">No validables</option>
+              <option value="observado">Observados</option><option value="no_validable">No validables</option><option value="formato">Con errores de formato</option>
             </select></label>
           </div>
           <div class="row">
@@ -632,6 +640,7 @@
         <div class="row" style="gap:10px;align-items:flex-end">
           <button class="btn" type="button" id="rcValidar" disabled>Validar comprobantes</button>
           <button class="btn ghost sm" type="button" id="rcCancelar" hidden>Detener</button>
+          <button class="btn ghost sm" type="button" id="rcReconsultar" hidden>Volver a consultar todo en SUNAT</button>
           <label class="f">Tolerancia de importe (S/)<input type="number" id="rcTol" min="0" max="1" step="0.01" value="0.01" style="width:6em"></label>
           <span class="note" id="rcEstadoCarga" style="align-self:center">Sube el Excel, el TXT o los dos para empezar.</span>
         </div>
@@ -669,6 +678,7 @@
         <p class="note">Los archivos se leen solo en tu navegador; no se modifican. A SUNAT solo se envían RUC, tipo, serie, número, fecha e importe de cada comprobante.</p>
       </section>
       <div id="rcTrabajo" hidden style="display:flex;flex-direction:column;gap:14px">
+        <section class="panel conteo" id="rcConteoBox" aria-label="Conteo de comprobantes"></section>
         <section class="panel kpis rc-kpis" id="rcKpis"></section>
         <section class="panel alertas" id="rcAlertas" hidden></section>
         <section class="panel card">
@@ -753,22 +763,47 @@
         </div>
       </header>
       <div class="alertbox" id="concarV7" hidden>Para guardar las cuentas de cada empresa y tu plantilla ejecuta <span class="mono">supabase_actualizacion_v7.sql</span> en Supabase. Mientras tanto se usan las cuentas sugeridas.</div>
+      <div class="alertbox" id="concarV9" hidden>Para guardar el plan de cuentas, los centros de costo y el centro de costo de cada trabajador ejecuta <span class="mono">supabase_actualizacion_v9.sql</span> en Supabase → SQL Editor.</div>
       <nav class="tabs" id="concarTabs" role="tablist">
         <button role="tab" data-ctab="ventas" aria-selected="true">Ventas</button><button role="tab" data-ctab="compras" aria-selected="false">Compras</button><button role="tab" data-ctab="planilla" aria-selected="false">Planilla</button>
-        <button role="tab" data-ctab="bancos" aria-selected="false">Bancos (conciliación)</button><button role="tab" data-ctab="cuentas" aria-selected="false">Cuentas de la empresa</button><button role="tab" data-ctab="plantilla" aria-selected="false">Plantilla de CONCAR</button>
+        <button role="tab" data-ctab="bancos" aria-selected="false">Bancos (conciliación)</button><button role="tab" data-ctab="plan" aria-selected="false">Plan de cuentas</button><button role="tab" data-ctab="reglas" aria-selected="false">Reglas por descripción</button><button role="tab" data-ctab="cc" aria-selected="false">Centros de costo</button><button role="tab" data-ctab="cuentas" aria-selected="false">Cuentas de la empresa</button><button role="tab" data-ctab="plantilla" aria-selected="false">Plantilla de CONCAR</button>
       </nav>
       <div id="concarVistaAsientos" style="display:flex;flex-direction:column;gap:14px">
         <section class="panel card">
           <p id="concarOrigen" style="margin:0"></p>
+          <div class="row" id="concarFormatoBox" hidden style="gap:12px;align-items:flex-end">
+            <label class="f">Formato del Excel<select id="concarFormato"><option value="masivo">Carga masiva de compras (una fila por comprobante)</option><option value="asientos">Asientos (Carga de comprobantes desde Excel)</option></select></label>
+            <label class="check" id="concarMasivoCtasBox"><input type="checkbox" id="concarMasivoCtas" checked><span>Llenar la cuenta por pagar, la de gasto y el centro de costo (si no, CONCAR usa las de sus parámetros)</span></label>
+          </div>
+          <div id="concarCpe" hidden class="cpe-box">
+            <div class="drop cpe-drop" id="cpeDrop">
+              <label class="btn sm"><input type="file" id="cpeArchivos" multiple accept=".pdf,.xml,.zip,.jpg,.jpeg,.png,.webp,.xlsx,.xls,.csv,.txt" hidden>Subir comprobantes</label>
+              <span class="note">PDF, XML, fotos (JPG, PNG) o un ZIP con todos · también la <b>propuesta del SIRE</b> (CSV) o el <b>registro de la facturadora</b> (Excel o CSV). Puedes arrastrarlos aquí. Se leen solo en tu navegador.</span>
+            </div>
+            <div class="row" id="cpeOrigenBox" hidden style="gap:8px;align-items:flex-end"><label class="f">Usar para los asientos<select id="cpeOrigen"><option value="archivos">Los comprobantes subidos aquí</option><option value="validacion">El registro de la validación</option></select></label></div>
+            <p class="note" id="cpeEstado" style="margin:0"></p>
+            <details class="cpe-omit" id="cpeOmitidos" hidden></details>
+            <div class="cpe-mapeo" id="cpeMapeo" hidden></div>
+          </div>
+          <div id="concarPlanilla" hidden class="pl-box">
+            <nav class="tabs pl-sub" id="plSubTabs" role="tablist"><button role="tab" data-plsub="planilla" aria-selected="true">Registro de planilla</button><button role="tab" data-plsub="bbss" aria-selected="false">Provisión de beneficios sociales</button></nav>
+            <details class="pl-trab" id="plTrabBox" hidden><summary id="plTrabSum">Centro de costo de cada trabajador</summary><div id="plTrab"></div></details>
+          </div>
           <div class="row" id="concarBancoCarga" hidden style="gap:8px">
             <label class="btn sm"><input type="file" id="concarBanco" accept=".xlsx,.xls,.csv,.txt" hidden>Subir extracto del banco</label>
             <label class="btn ghost sm"><input type="file" id="concarPend" accept=".xlsx,.xls" multiple hidden>Subir comprobantes pendientes (registros de meses anteriores)</label>
           </div>
           <div class="row" style="align-items:flex-end;gap:10px">
-            <label class="f">Primer número de comprobante<input type="number" id="concarNum" min="1" max="9999" value="1" style="width:6em"></label>
+            <label class="f" id="concarNumEtq">Primer número de comprobante<input type="number" id="concarNum" min="1" max="9999" value="1" style="width:6em"></label>
             <span class="note" id="concarPlantillaNota" style="align-self:center"></span>
             <button type="button" class="btn" id="concarDescargar" style="margin-left:auto">Descargar Excel para CONCAR</button>
           </div>
+        </section>
+        <section class="panel card" id="cpeRevision" hidden>
+          <div class="card-head"><div><h2>Comprobantes leídos</h2><p class="note" style="margin:2px 0 0" id="cpeResumen"></p></div>
+            <div class="row" style="gap:6px"><button type="button" class="btn sm" id="cpeValidar">Validar con SUNAT</button><button type="button" class="btn ghost sm" id="cpeQuitarTodo">Quitar todos</button></div></div>
+          <p class="note" style="margin:0">Revisa y corrige lo que esté resaltado: las fotos sin código QR y algunos PDF pueden leerse mal. Al cambiar un dato se recalculan los asientos.</p>
+          <div class="scroll"><table class="cpe-rev"><thead><tr><th>Archivo</th><th>Tipo</th><th>Serie-número</th><th>Emisión</th><th>RUC / DNI y razón social</th><th>Moneda</th><th class="num">Base</th><th class="num">IGV</th><th class="num">No grav.</th><th class="num">Total</th><th>Cuenta</th><th>C. costo</th><th>SUNAT</th><th>Revisar</th><th></th></tr></thead><tbody id="cpeTabla"></tbody></table></div>
         </section>
         <section class="panel kpis" id="concarKpis"></section>
         <section class="panel alertas" id="concarAlertas" hidden></section>
@@ -777,11 +812,14 @@
           <div class="scroll"><table class="concar-tbl"><thead><tr><th>Fecha</th><th>Descripción</th><th class="num">Cargo</th><th class="num">Abono</th><th>Contrapartida</th><th>Cuenta / anexo</th></tr></thead><tbody id="concarMovsTabla"></tbody></table></div>
         </section>
         <section class="panel card">
-          <div class="card-head"><div><h2>Asientos</h2><p class="note" style="margin:2px 0 0">En Compras puedes cambiar la cuenta de gasto de cada comprobante: queda guardada para ese proveedor.</p></div></div>
-          <div class="scroll"><table class="concar-tbl"><thead><tr><th>Sub-N°</th><th>Fecha</th><th>Cuenta</th><th>Anexo</th><th>D/H</th><th class="num">Importe</th><th>Documento</th><th>Glosa</th></tr></thead><tbody id="concarTabla"></tbody></table></div>
+          <div class="card-head"><div><h2 id="concarTablaTit">Asientos</h2><p class="note" style="margin:2px 0 0">En ventas y compras puedes cambiar la cuenta de cada comprobante: queda guardada para ese cliente o proveedor.</p></div></div>
+          <div class="scroll"><table class="concar-tbl"><thead id="concarCab"></thead><tbody id="concarTabla"></tbody></table></div>
           <p class="note" id="concarConteo" style="margin:0"></p>
         </section>
       </div>
+      <div id="concarVistaPlan" hidden><section class="panel card" id="concarPlanBox"></section></div>
+      <div id="concarVistaReglas" hidden><section class="panel card" id="concarReglasBox"></section></div>
+      <div id="concarVistaCC" hidden><section class="panel card" id="concarCCBox"></section></div>
       <div id="concarVistaCuentas" hidden><section class="panel card" id="concarCuentas"></section></div>
       <div id="concarVistaPlantilla" hidden><section class="panel card">
         <h2>Plantilla de importación de tu CONCAR</h2>
@@ -967,9 +1005,25 @@
           </select></label>
           <p class="note" style="margin:0">Estas preferencias se guardan solo en este navegador.</p>
         </section>
+        <section class="panel card mant" id="mantCard">
+          <div class="card-head"><div><h2>Mantenimiento de la base de datos</h2><p class="note" style="margin:2px 0 0">Espacio usado, limpieza de la información de más de un año y reportes del historial.</p></div><button class="linkbtn" type="button" id="mantRevisar">Actualizar</button></div>
+          <div class="alertbox" id="mantSql" hidden>Para ver el espacio usado y limpiar el historial, ejecuta <span class="mono">supabase_actualizacion_v8.sql</span> en Supabase → SQL Editor.</div>
+          <div class="mant-bloque"><div class="eyebrow">Espacio usado (plan gratuito: 500 MB)</div><div id="mantUso"></div></div>
+          <div class="mant-bloque"><div class="eyebrow">Información de más de un año</div><div id="mantLimpieza"></div></div>
+          <div class="mant-bloque"><div class="eyebrow">Extraer reporte del historial</div>
+            <div class="row" style="gap:8px;align-items:flex-end;flex-wrap:wrap">
+              <label class="f">Empresa<select id="mantEmpresa"><option value="">Todas las empresas</option></select></label>
+              <label class="f">Desde<input type="month" id="mantDesde"></label>
+              <label class="f">Hasta<input type="month" id="mantHasta"></label>
+              <button class="btn ghost sm" type="button" id="mantExtraer">Extraer reporte</button>
+            </div>
+            <p class="note" style="margin:4px 0 0">Excel con las validaciones de compras (cada comprobante) y las consultas a SUNAT de ese rango. Deja las fechas en blanco para todo el historial.</p>
+          </div>
+        </section>
         <section class="panel card">
           <h2>Copia de seguridad</h2>
-          <p class="note" style="margin:0">Descarga en un archivo JSON todas las empresas, configuraciones, correcciones e historial guardados en la base de datos.</p>
+          <p class="note" style="margin:0">Descarga en un archivo JSON todas las empresas, configuraciones, correcciones e historial guardados en la base de datos. Descárgala una vez al mes y guárdala en tu computadora o en Drive.</p>
+          <p class="note" style="margin:0" id="mantCopia"></p>
           <button class="btn ghost sm" id="cfgBackup" type="button" style="align-self:flex-start">Descargar copia (JSON)</button>
         </section>
       </div>

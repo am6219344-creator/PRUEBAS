@@ -22,7 +22,7 @@
    NUNCA pongas aquí la clave secreta (sb_secret_... o "service_role"). */
 const SUPABASE_URL="https://pwqiamalfnxayzdafujk.supabase.co";
 const SUPABASE_ANON_KEY="sb_publishable_w6hgxO6LkFiNZ7tndLHfzw_ZPvrTROY";
-const APP_VERSION="9.0.0";
+const APP_VERSION="9.2.0";
 
 /* ---------- 2. Utilidades generales ---------- */
 const MESES_UI=["Enero","Febrero","Marzo","Abril","Mayo","Junio","Julio","Agosto","Setiembre","Octubre","Noviembre","Diciembre"];
@@ -52,7 +52,7 @@ function marcarError(form,campo,msg){
 function limpiarErrores(form){form.querySelectorAll("[data-err]").forEach(el=>marcarError(form,el.dataset.err,""))}
 function mensajeError(err){
   const m=String((err&&(err.message||err.error_description))||err||"");
-  if(/Failed to fetch|NetworkError|network/i.test(m))return "No hay conexión con la base de datos. Revisa tu internet e inténtalo de nuevo.";
+  if(/Failed to fetch|NetworkError|network/i.test(m))return "No hay conexión con la base de datos. Revisa tu internet; si funciona, puede que Supabase haya pausado el proyecto por no usarse en 7 días (entra a supabase.com → tu proyecto → Restore project).";
   if(/JWT|token|session/i.test(m))return "Tu sesión venció. Vuelve a iniciar sesión.";
   if(/relation .* does not exist|schema cache|Could not find the table/i.test(m))return "Las tablas no existen todavía: ejecuta supabase_setup.sql en Supabase.";
   if(/permission denied|row-level security/i.test(m))return "Tu usuario no tiene permiso para esta acción.";
@@ -1297,7 +1297,8 @@ return {
   /* Datos para el asiento de planilla de CONCAR: conceptos PLAME por trabajador */
   asientoPlanilla(){
     if(!S.sheets.length||!S.ruc)return null;const C=compute();if(!C)return null;
-    return {ruc:S.ruc,periodo:periodKey(),archivo:$("#planillaName").textContent,trabajadores:C.workers.map(w=>({tipo:w.tipo,doc:w.doc,nombre:w.r.nombre,pension:w.r.pension||"",lineas:w.lines.map(l=>({code:l.code,h:l.h,a:l.a}))}))};
+    const sh=S.liq?(S.sheets.find(s=>s.name===S.sheetName)||S.sheets[0]):S.sheets.find(s=>s.month===S.month);
+    return {ruc:S.ruc,periodo:periodKey(),archivo:$("#planillaName").textContent,wb:S.wbRef||null,hoja:sh?sh.src:null,trabajadores:C.workers.map(w=>({tipo:w.tipo,doc:w.doc,nombre:w.r.nombre,pension:w.r.pension||"",fila:w.r.row||0,lineas:w.lines.map(l=>({code:l.code,h:l.h,a:l.a}))}))};
   },
   /* Lo que tiene cargado el exportador (para la barra común de empresa y periodo) */
   estado(){return {ruc:S.ruc,cargado:!!S.sheets.length,periodo:S.sheets.length?periodKey():null}},
@@ -1887,7 +1888,7 @@ function clasificar(x){
   if(x.condDomiRuc!=="00")prob.push(`Domicilio ${DOM_TXT[x.condDomiRuc]||x.condDomiRuc||"sin condición"}`);
   return {resultado:prob.length?"observado":"valido",detalle:prob.join(" · ")};
 }
-const resultadoDe=f=>{const p=paraSunat(f);if(p.motivo)return {resultado:"no_validable",detalle:p.motivo};const g=DB.validaciones.get(p.clave);return g||{resultado:"pendiente",detalle:""}};
+const resultadoDe=f=>{const p=paraSunat(f);if(p.motivo)return {resultado:"no_validable",detalle:p.motivo};const g0=DB.validaciones.get(p.clave),g=cpeVigenteEn(g0,f,VAL.libros[f.libro],x=>x);return g||{resultado:"pendiente",detalle:"",cambio:!!g0}};
 
 /* Cargar una liquidación o un registro de CONCAR en esta sección (desde aquí o desde «Exportar PLAME»).
    Si es la misma empresa y periodo, se combinan: por ejemplo, primero el registro de ventas y luego el de compras. */
@@ -1938,7 +1939,7 @@ async function cargarResultadosGuardados(){
     for(let i=0;i<emisores.length;i+=80){
       const {data,error}=await sb.from("validaciones_cpe").select("*").eq("ruc_empresa",VAL.ruc).in("ruc_emisor",emisores.slice(i,i+80));
       if(error)throw error;
-      for(const x of data)DB.validaciones.set(`${x.libro}|${x.ruc_emisor}|${x.cod_comp}|${x.serie}|${x.numero}`,{resultado:x.resultado,detalle:x.detalle,estadoCp:x.estado_cp,estadoRuc:x.estado_ruc,condDomiRuc:x.cond_domicilio,observaciones:x.observaciones||[],validadoEn:x.validado_en});
+      for(const x of data)DB.validaciones.set(`${x.libro}|${x.ruc_emisor}|${x.cod_comp}|${x.serie}|${x.numero}`,cpeDeFila(x));
     }
   }catch(err){aviso("No se pudieron leer las validaciones guardadas: "+mensajeError(err))}
 }
@@ -1964,14 +1965,14 @@ async function probarConexion(){
   catch(err){VAL.conexion={configurado:false,mensaje:err.message};aviso(err.message)}
   finally{b.disabled=false;b.textContent="Probar conexión";renderSunat()}
 }
-async function validarComprobantes(todos){
+async function validarComprobantes(todos,soloFilas){
   if(VAL.corriendo)return;
-  const lista=VAL.libros[VAL.tab].filter(f=>{const p=paraSunat(f);if(p.motivo)return false;if(todos)return true;const g=DB.validaciones.get(p.clave);return !g||g.resultado==="error"});
+  const lista=(soloFilas||VAL.libros[VAL.tab]).filter(f=>{const p=paraSunat(f);if(p.motivo)return false;if(todos)return true;const g=cpeVigenteEn(DB.validaciones.get(p.clave),f,VAL.libros[VAL.tab],x=>x);return !g||g.resultado==="error"||cpeReintentar(g)});
   const vistos=new Set();const unicos=lista.filter(f=>{const k=paraSunat(f).clave;if(vistos.has(k))return false;vistos.add(k);return true});
-  const noVal=VAL.libros[VAL.tab].filter(f=>paraSunat(f).motivo);
+  const noVal=(soloFilas||VAL.libros[VAL.tab]).filter(f=>paraSunat(f).motivo);
   if(noVal.length&&DB.v3)guardarResultados(noVal.map(f=>filaGuardar(f,{resultado:"no_validable",detalle:paraSunat(f).motivo})));
   if(!unicos.length){aviso(todos?"No hay comprobantes que SUNAT pueda validar en este registro.":"No hay comprobantes pendientes: usa «Volver a validar todo» para consultarlos de nuevo.");return}
-  if(todos&&unicos.length>20&&!await confirmar("Volver a validar",`Se consultarán ${unicos.length} comprobantes en SUNAT otra vez. Puede tardar unos minutos.`,"Validar"))return;
+  if(todos&&!soloFilas&&unicos.length>20&&!await confirmar("Volver a validar",`Se consultarán ${unicos.length} comprobantes en SUNAT otra vez. Puede tardar unos minutos.`,"Validar"))return;
   VAL.corriendo=true;VAL.cancelar=false;let hechos=0,errores=0;renderSunat();
   try{
     for(let i=0;i<unicos.length&&!VAL.cancelar;i+=LOTE_SUNAT){
@@ -1980,13 +1981,13 @@ async function validarComprobantes(todos){
       const guardar=[];
       for(const x of r.resultados||[]){
         const f=lote.find(z=>paraSunat(z).clave===x.id);if(!f)continue;
-        const c=clasificar(x);if(c.resultado==="error")errores++;
-        const v={...c,estadoCp:x.estadoCp??null,estadoRuc:x.estadoRuc??null,condDomiRuc:x.condDomiRuc??null,observaciones:x.observaciones||[],validadoEn:r.consultadoEn||new Date().toISOString()};
+        const v=cpeNuevo(x,f,r.consultadoEn||new Date().toISOString());if(v.resultado==="error")errores++;
         DB.validaciones.set(x.id,v);guardar.push(filaGuardar(f,v));
       }
       await guardarResultados(guardar);
       hechos+=lote.length;VAL.progreso=`${hechos} de ${unicos.length}`;renderSunat();
     }
+    if(!VAL.cancelar){const nP=await pistasDe(unicos,{emp:VAL.ruc,per:VAL.periodo,guardar:true,progreso:(h,t)=>{VAL.progreso=`buscando la causa ${h} de ${t}`;renderSunat()}});if(nP)setTimeout(()=>aviso(`Se encontró la causa de ${nP} comprobante(s) que SUNAT no encontraba: revisa «SUNAT lo encuentra con otro dato».`),3400)}
     {const cc=contarSunat(VAL.tab);aviso(VAL.cancelar?`Validación detenida: ${hechos} de ${unicos.length} consultados.`:`Validación terminada: ${hechos} comprobante(s) consultados${errores?`, ${errores} con error (puedes reintentarlos)`:""}.${cc.observado+cc.error+cc.no_validable?" Revisa el recuadro «Alertas» para ver por qué.":""}`)}
   }catch(err){aviso(err.message);VAL.conexion={configurado:false,mensaje:err.message}}
   finally{VAL.corriendo=false;VAL.progreso="";renderSunat();if(VAL.tab==="ventas")marcarVentasValidadas()}
@@ -1995,9 +1996,9 @@ function filaGuardar(f,v,emp=VAL.ruc,per=VAL.periodo){
   const p=paraSunat(f);
   return {ruc_empresa:emp,periodo:per,libro:f.libro,ruc_emisor:p.emisor||"",cod_comp:p.codComp,serie:f.serie,numero:f.numero,fecha_emision:f.fecha,
     monto:Math.abs(f.total),razon_social:f.nombre.slice(0,200),estado_cp:v.estadoCp??null,estado_ruc:v.estadoRuc??null,cond_domicilio:v.condDomiRuc??null,
-    observaciones:v.observaciones||[],resultado:v.resultado,detalle:(v.detalle||"").slice(0,500),validado_en:v.validadoEn||new Date().toISOString()};
+    observaciones:obsGuardar(v),resultado:v.resultado,detalle:(v.detalle||"").slice(0,500),validado_en:v.validadoEn||new Date().toISOString()};
 }
-function contarSunat(libro){const c={total:0,valido:0,observado:0,error:0,no_validable:0,pendiente:0};for(const f of VAL.libros[libro]){c.total++;c[resultadoDe(f).resultado]++}return c}
+function contarSunat(libro){const c={total:0,valido:0,observado:0,error:0,no_validable:0,pendiente:0,noexiste:0};for(const f of VAL.libros[libro]){c.total++;const r=resultadoDe(f);c[r.resultado]++;if(cpeReintentar(r))c.noexiste++}return c}
 function renderSunat(){
   if(!DB.user)return;
   const se=q("#sunatEmpresa");const va=VAL.ruc;
@@ -2028,22 +2029,23 @@ function renderSunat(){
     +kpi("Pendientes / con error",c.pendiente+c.error,c.error?`${c.error} con error de consulta`:"sin consultar todavía",c.error?"warn":"")
     +kpi("No validables",c.no_validable,"tickets, servicios públicos o sin RUC");
   renderAlertasSunat(VAL.tab);
-  q("#sunatValidar").disabled=VAL.corriendo||!(c.pendiente+c.error);q("#sunatTodo").disabled=VAL.corriendo;
-  q("#sunatValidar").textContent=VAL.corriendo?`Validando… ${VAL.progreso||""}`:`Validar con SUNAT (${c.pendiente+c.error})`;
+  q("#sunatValidar").disabled=VAL.corriendo||!(c.pendiente+c.error+c.noexiste);q("#sunatTodo").disabled=VAL.corriendo;
+  q("#sunatValidar").textContent=VAL.corriendo?`Validando… ${VAL.progreso||""}`:`Validar con SUNAT (${c.pendiente+c.error+c.noexiste})`;
+  q("#sunatConteoBox").innerHTML=htmlConteo(conteoVentas(),"data-diag",VAL.diag);
   q("#sunatCancelar").hidden=!VAL.corriendo;
   const fil=q("#sunatFiltro").value,t=q("#sunatBuscar").value.trim().toUpperCase();
-  const filas=VAL.libros[VAL.tab].map(f=>({f,r:resultadoDe(f),p:paraSunat(f)})).filter(({f,r})=>(!fil||r.resultado===fil||(fil==="pendiente"&&r.resultado==="error"))&&(!t||`${f.serie}-${f.numero} ${f.doc} ${f.nombre}`.toUpperCase().includes(t))&&(!VAL.diag||(VAL.diag==="tc_dif"?revisarTC(f).length>0:diagnosticos(r).includes(VAL.diag))));
+  const filas=VAL.libros[VAL.tab].map(f=>({f,r:resultadoDe(f),p:paraSunat(f)})).filter(({f,r})=>(!fil||r.resultado===fil||(fil==="pendiente"&&r.resultado==="error")||(fil==="formato"&&fmtV(f).length>0))&&(!t||`${f.serie}-${f.numero} ${f.doc} ${f.nombre}`.toUpperCase().includes(t))&&(!VAL.diag||cumpleDiagV(f,r,VAL.diag)));
   const est=(cod,tabla,okv)=>cod==null||cod===""?'<span class="note">—</span>':`<span class="chip ${String(cod)===okv||(okv==="1"&&String(cod)==="3")?"ok":"bad"}">${escH(tabla[cod]||cod)}</span>`;
   q("#sunatCabeceraDoc").textContent=VAL.tab==="ventas"?"Cliente":"Proveedor";
   VAL.vista=filas;
   const mini=(cod,tabla,okv,etq)=>cod==null||cod===""?`<span class="mini muted" title="${etq}: sin consultar">—</span>`:`<span class="mini ${String(cod)===okv||(okv==="1"&&String(cod)==="3")?"ok":"bad"}" title="${etq}">${escH(tabla[cod]||cod)}</span>`;
-  q("#sunatTabla").innerHTML=filas.length?filas.map(({f,r,p},i)=>{const [cl,tx]=RES_CHIP[r.resultado];const dg=r.resultado!=="valido"&&r.resultado!=="pendiente"?diagnosticos(r):[];return `<tr class="cpe-fila${r.resultado==="observado"?" flag":""}" tabindex="0" data-cpe="${i}">
+  q("#sunatTabla").innerHTML=filas.length?filas.map(({f,r,p},i)=>{const [cl,tx]=RES_CHIP[r.resultado];const dg=r.resultado!=="valido"&&r.resultado!=="pendiente"?diagnosticos(r):[];return `<tr class="cpe-fila${r.resultado==="observado"?" flag":""}${fmtV(f).length?" rc-fmt":""}" tabindex="0" data-cpe="${i}">
     <td class="sticky-c"><b class="mono">${escH(f.serie)}-${escH(f.numero)}</b><div class="note"><span title="${escH(TIPO_CP[f.tipo]||"")}">${escH(f.tipo)}</span> · ${escH(f.corr||"fila "+f.fila)}</div></td>
     <td class="mono">${escH(f.fecha)}</td>
-    <td class="cpe-nombre"><span class="ell" title="${escH(f.nombre)}">${escH(f.nombre)}</span><div class="note mono">${escH(f.doc)}</div></td>
+    <td class="cpe-nombre${fmtV(f).some(x=>x.g==="doc")?" fmt-"+(fmtV(f).some(x=>x.g==="doc"&&x.nivel==="bad")?"bad":"warn"):""}"><span class="ell" title="${escH(f.nombre)}">${escH(f.nombre)}</span><div class="note mono">${escH(f.docOrig||f.doc)}</div></td>
     <td class="num">${money(f.total)}${p.convertido?`<div class="note">T.C. ${f.tc}</div>`:""}</td>
     <td class="cpe-sunat">${mini(r.estadoCp,CP_TXT,"1","Estado del comprobante")} ${mini(r.estadoRuc,RUC_TXT,"00","Estado del contribuyente")} ${mini(r.condDomiRuc,DOM_TXT,"00","Condición del domicilio")}</td>
-    <td class="cpe-res"><span class="chip ${cl}">${tx}</span>${dg.map(k=>`<div class="diag-t" title="${escH(DIAG_INFO[k].porque)}">${escH(DIAG_INFO[k].titulo)}</div>`).join("")}</td>
+    <td class="cpe-res"><span class="chip ${cl}">${tx}</span>${dg.map(k=>`<div class="diag-t" title="${escH(DIAG_INFO[k].porque)}">${escH(DIAG_INFO[k].titulo)}</div>`).join("")}${r.pista?`<div class="fmt-t fmt-bad pista-t">${escH(r.pista)}</div>`:""}${fmtV(f).map(x=>`<div class="fmt-t fmt-${x.nivel}">${escH(x.msg)}</div>`).join("")}</td>
     <td><button class="linkbtn" type="button" data-cpe="${i}">Ver</button></td></tr>`}).join(""):`<tr class="empty-row"><td colspan="7">${VAL.libros[VAL.tab].length?"Ningún comprobante coincide con el filtro.":`No se encontró el registro de ventas en este archivo.${VAL.libros.compras.length?` Sus ${VAL.libros.compras.length} compra(s) están en <button class="linkbtn" data-go="compras">Validación de Compras</button>.`:""}`}</td></tr>`;
 }
 /* Excel de la validación con el formato «EMPRESA - VALIDACION DE COMPROBANTES - MES»: franja y cabecera con el color de la empresa, tabla con bordes */
@@ -2054,16 +2056,17 @@ async function excelValidacion(){
   const e=DB.empresas.find(x=>x.ruc===VAL.ruc);const nombre=(e?e.nombre:VAL.ruc).toUpperCase();const mes=MES_MAYUS(VAL.periodo);
   const hojas=libros.map(l=>{
     const datos=libroFilas(l).map(f=>{const r=resultadoDe(f),p=paraSunat(f);
-      const obs=r.resultado==="valido"?"":[...diagnosticos(r).map(k=>DIAG_INFO[k].titulo),r.detalle,...(r.observaciones||[])].filter((x,i,a)=>x&&a.indexOf(x)===i).join(" · ");
-      return {r,fila:[p.emisor||f.doc,f.tipo.replace(/^0(?=\d)/,""),f.serie,f.numero,f.fecha,f.total,CP_TXT[r.estadoCp]||"",RUC_TXT[r.estadoRuc]||"",DOM_TXT[r.condDomiRuc]||"",obs]}});
-    const conObs=datos.some(d=>d.fila[9]);
+      const obs=r.resultado==="valido"?"":[...diagnosticos(r).map(k=>DIAG_INFO[k].titulo),r.pista,r.detalle,...(r.observaciones||[])].filter((x,i,a)=>x&&a.indexOf(x)===i).join(" · ");
+      return {r,fm:l==="ventas"?fmtV(f).map(x=>x.msg).join(" · "):"",fila:[p.emisor||f.doc,f.tipo.replace(/^0(?=\d)/,""),f.serie,f.numero,f.fecha,f.total,CP_TXT[r.estadoCp]||"",RUC_TXT[r.estadoRuc]||"",DOM_TXT[r.condDomiRuc]||"",obs]}});
+    const conObs=datos.some(d=>d.fila[9]),conFmt=datos.some(d=>d.fm);
     const cols=[{h:"RUC",w:14,tipo:"entero"},{h:"Tipo Comprobante",w:14,tipo:"entero"},{h:"Serie",w:9},{h:"Nro Comprobante",w:14,tipo:"entero"},{h:"Fecha Emisión",w:12,tipo:"fecha"},{h:"Importe Total",w:15,tipo:"importe"},
-      {h:"Estado Comprobante",w:15},{h:"Estado Contribuyente",w:15},{h:"Condición Domicilio",w:14},...(conObs?[{h:"Observaciones",w:46,al:"left",wrap:true}]:[])];
+      {h:"Estado Comprobante",w:15},{h:"Estado Contribuyente",w:15},{h:"Condición Domicilio",w:14},...(conObs?[{h:"Observaciones",w:46,al:"left",wrap:true}]:[]),...(conFmt?[{h:"Registro mal digitado",w:46,al:"left",wrap:true}]:[])];
     return {nombre:l==="ventas"?"VENTAS":"COMPRAS",titulo:`${nombre} - VALIDACION DE ${l==="ventas"?"COMPROBANTES":"COMPRAS"} - ${mes}`,cols,
-      filas:datos.map(d=>conObs?d.fila:d.fila.slice(0,9)),
-      color:(k,i)=>{const r=datos[k].r;if(i>=6&&i<=8&&r.resultado==="observado"){const v=[r.estadoCp,r.estadoRuc,r.condDomiRuc][i-6];const ok=i===6?["1","3"].includes(String(v)):v==="00";return v!=null&&!ok?XL.rojo:null}
+      filas:datos.map(d=>[...(conObs?d.fila:d.fila.slice(0,9)),...(conFmt?[d.fm]:[])]),
+      color:(k,i)=>{const r=datos[k].r;if(conFmt&&i===(conObs?10:9))return datos[k].fm?XL.ambar:null;if(i>=6&&i<=8&&r.resultado==="observado"){const v=[r.estadoCp,r.estadoRuc,r.condDomiRuc][i-6];const ok=i===6?["1","3"].includes(String(v)):v==="00";return v!=null&&!ok?XL.rojo:null}
         if(i===9&&datos[k].fila[9])return r.resultado==="observado"?XL.rojo:XL.ambar;return null}};
   });
+  if(libros.includes("ventas")){const c=conteoVentas();hojas.push({nombre:"RESUMEN",titulo:`${nombre} - RESUMEN DE VENTAS - ${mes}`,cols:[{h:"Concepto",w:46,al:"left",negrita:true},{h:"Cantidad",w:14,tipo:"numero"}],filas:filasConteo(c)})}
   await exportarFormato(`VALIDACION_SUNAT_${nombreArchivo(e?e.nombre:VAL.ruc)}_${VAL.periodo}.xlsx`,hojas,{color:e?colorDe(e):null,logo:await logoParaExcel(e)});
 }
 /* ---------- 8c-bis. Excel con formato: título y cabecera con el color de la empresa (naranja si no hay empresa) y tabla con bordes ----------
@@ -2166,10 +2169,10 @@ function diagnosticos(r){
   const d=String(r.detalle||""),out=[];
   if(r.resultado==="no_validable")out.push(/RUC de 11/.test(d)?"nv_ruc":/Elige la empresa/.test(d)?"nv_empresa":/fecha/i.test(d)?"nv_fecha":"nv_tipo");
   else if(r.resultado==="error")out.push(/inválid|invalid/i.test(d)?"err_datos":/conexi|respond|tiempo|timeout|código (5\d\d|429)|minutos|red\b/i.test(d)?"err_conexion":"err_sunat");
-  else if(r.resultado==="pendiente")out.push("pendiente");
+  else if(r.resultado==="pendiente")out.push(r.cambio?"cambio":"pendiente");
   else if(r.resultado==="observado"){
     const cp=String(r.estadoCp??"");
-    if(cp==="0")out.push("obs_noexiste");else if(cp==="2")out.push("obs_anulado");else if(cp==="4")out.push("obs_noautorizado");
+    if(cp==="0")out.push(r.pista?"obs_pista":"obs_noexiste");else if(cp==="2")out.push("obs_anulado");else if(cp==="4")out.push("obs_noautorizado");
     if(r.estadoRuc&&r.estadoRuc!=="00")out.push("obs_ruc");
     if(r.condDomiRuc&&r.condDomiRuc!=="00")out.push("obs_domicilio");
     if(!out.length)out.push("err_sunat");
@@ -2182,16 +2185,16 @@ function renderAlertasSunat(libro){
   {const meses=[...new Set(VAL.libros.ventas.filter(f=>+f.tc>1.2).map(f=>isoDe(f.fecha)).filter(Boolean).map(i=>i.slice(0,4)+i.slice(5,7)))];if(meses.length)asegurarTC(meses).then(c=>{if(c)renderSunat()})}
   for(const f of VAL.libros[libro])for(const k of diagnosticos(resultadoDe(f)))cuenta[k]=(cuenta[k]||0)+1;
   const claves=Object.keys(cuenta).sort((a,b)=>DIAG_ORDEN[DIAG_INFO[a].nivel]-DIAG_ORDEN[DIAG_INFO[b].nivel]||cuenta[b]-cuenta[a]);
-  if(VAL.diag&&VAL.diag!=="tc_dif"&&!cuenta[VAL.diag])VAL.diag="";
+  if(VAL.diag&&VAL.diag!=="tc_dif"&&!/^(est_|fmt_)/.test(VAL.diag)&&!cuenta[VAL.diag])VAL.diag="";
   const tcm=tcVentasMal();
-  box.hidden=!claves.length&&!tcm.length;if(box.hidden){box.innerHTML="";return}
+  const fmtC=alertasFmtVentas();box.hidden=!claves.length&&!tcm.length&&!fmtC;if(box.hidden){box.innerHTML="";return}
   const sinValidar=claves.filter(k=>k!=="pendiente").reduce((s,k)=>s+cuenta[k],0);
-  box.innerHTML=`<div class="alertas-head"><div><h2>Alertas de la validación</h2><p class="note" style="margin:2px 0 0">${sinValidar?`${sinValidar} comprobante(s) con observaciones o que no se pudieron validar. Cada grupo explica la causa probable y qué hacer.`:"Comprobantes pendientes de consultar."}</p></div>
+  box.innerHTML=`<div class="alertas-head"><div><h2>Alertas de la validación</h2><p class="note" style="margin:2px 0 0">${sinValidar?`${sinValidar} comprobante(s) con observaciones o que no se pudieron validar. Cada grupo explica la causa probable y qué hacer.`:fmtC?"Revisa cómo está digitado el registro: cada grupo explica qué está mal y qué hacer.":"Comprobantes pendientes de consultar."}</p></div>
     ${VAL.diag?`<button type="button" class="btn ghost sm" data-diag="">Mostrar todos</button>`:""}</div>
     <div class="alertas-lista">${claves.map(k=>{const D=DIAG_INFO[k];return `<article class="alerta alerta-${D.nivel}${VAL.diag===k?" activa":""}">
       <div class="alerta-head"><span class="chip ${D.nivel}">${cuenta[k]}</span><b>${escH(D.titulo)}</b>
         <button type="button" class="linkbtn" data-diag="${k}" aria-pressed="${VAL.diag===k}">${VAL.diag===k?"Mostrando":"Ver comprobantes"}</button></div>
-      <p>${escH(D.porque)}</p><p class="note"><b>Qué hacer:</b> ${escH(D.accion)}</p></article>`}).join("")}${tcm.length?`<article class="alerta alerta-bad${VAL.diag==="tc_dif"?" activa":""}"><div class="alerta-head"><span class="chip bad">${tcm.length}</span><b>${escH(FMT_INFO.fmt_tc.titulo)}</b><button type="button" class="linkbtn" data-diag="tc_dif">${VAL.diag==="tc_dif"?"Mostrando":"Ver comprobantes"}</button></div><p>${escH(FMT_INFO.fmt_tc.porque)}<span class="fmt-ej">${tcm.slice(0,3).map(x=>escH(`${x.f.serie}-${x.f.numero}: ${x.p[0].msg}`)).join("<br>")}</span></p><p class="note"><b>Qué hacer:</b> ${escH(FMT_INFO.fmt_tc.accion)}</p></article>`:""}</div>`;
+      <p>${escH(D.porque)}${k==="obs_pista"?ejemplosPista(VAL.libros[libro].map(f=>[f,resultadoDe(f)]).filter(([,r])=>r.pista).map(([f,r])=>[`${f.serie}-${f.numero}`,r.pista])):""}</p><p class="note"><b>Qué hacer:</b> ${escH(D.accion)}</p></article>`}).join("")}${tcm.length?`<article class="alerta alerta-bad${VAL.diag==="tc_dif"?" activa":""}"><div class="alerta-head"><span class="chip bad">${tcm.length}</span><b>${escH(FMT_INFO.fmt_tc.titulo)}</b><button type="button" class="linkbtn" data-diag="tc_dif">${VAL.diag==="tc_dif"?"Mostrando":"Ver comprobantes"}</button></div><p>${escH(FMT_INFO.fmt_tc.porque)}<span class="fmt-ej">${tcm.slice(0,3).map(x=>escH(`${x.f.serie}-${x.f.numero}: ${x.p[0].msg}`)).join("<br>")}</span></p><p class="note"><b>Qué hacer:</b> ${escH(FMT_INFO.fmt_tc.accion)}</p></article>`:""}${fmtC}</div>`;
 }
 
 /* ---------- 8e. Validación de Compras: Registro de Compras (Excel), TXT del validador de SUNAT o ambos ----------
@@ -2278,7 +2281,7 @@ function revisarFormato(f,o={}){
       const [n,max]=DOC_IDENT[td];
       if(doc.length>max||!/^[A-Z0-9]+$/.test(doc))add("fmt_doc","doc","warn",`${n} «${doc}»: hasta ${max} caracteres, solo letras y números`);
     }
-    if(CP_CON_RUC.test(tipo)&&td&&td!=="6")add("fmt_sin_ruc","doc","bad",`${TIPO_CP[tipo]||"Tipo "+tipo} con ${DOC_IDENT[td]?DOC_IDENT[td][0]:"otro documento"}: el emisor se identifica con su RUC (tipo 6)`);
+    if(!o.ventas&&CP_CON_RUC.test(tipo)&&td&&td!=="6")add("fmt_sin_ruc","doc","bad",`${TIPO_CP[tipo]||"Tipo "+tipo} con ${DOC_IDENT[td]?DOC_IDENT[td][0]:"otro documento"}: el emisor se identifica con su RUC (tipo 6)`);
   }
   /* 2. serie */
   if(serie){
@@ -2288,10 +2291,16 @@ function revisarFormato(f,o={}){
       let m;
       if(tipo==="01"&&/^B/.test(serie))m=`Serie ${serie} es de boleta (empieza con B) y el tipo es 01 factura: revisa el tipo o la serie`;
       else if(tipo==="03"&&/^F/.test(serie))m=`Serie ${serie} es de factura (empieza con F) y el tipo es 03 boleta: revisa el tipo o la serie`;
+      else if(tipo==="01"&&/^EB\d{2}$/.test(serie))m=`Serie ${serie} es de boleta emitida en SOL y el tipo es 01 factura: revisa el tipo o la serie`;
+      else if(tipo==="01"&&/^\d{3}$/.test(serie))m=`Serie ${serie} de 3 dígitos es un código de aduana (DUA, tipo 50) y el tipo es 01 factura: revisa el tipo`;
+      else if(tipo==="03"&&/^E\d{3}$/.test(serie))m=`Serie ${serie} es de factura o de recibo por honorarios emitidos en SOL y el tipo es 03 boleta: revisa el tipo o la serie`;
+      else if(tipo==="02"&&/^[FB]/.test(serie))m=`Serie ${serie} es de ${serie[0]==="F"?"factura":"boleta"} y el tipo es 02 recibo por honorarios: revisa el tipo o la serie`;
       else if(CP_8.test(tipo)&&serie.length!==4)m=`Serie con ${serie.length} carácter(es): en ${tipoTxt(tipo)} debe tener 4 (${R.txt})`;
       else m=`Serie ${serie} no corresponde a ${tipoTxt(tipo)}: ${R.txt}`;
       add("fmt_serie","serie","bad",m);
-    }else if(!R&&serie.length>20)add("fmt_serie","serie","warn",`Serie con ${serie.length} caracteres: el máximo es 20`);
+    }else if(R&&((tipo==="01"&&/^F[CD][A-Z0-9]{2}$/.test(serie))||(tipo==="03"&&/^B[CD][A-Z0-9]{2}$/.test(serie))))add("fmt_tipo","serie","warn",`Serie ${serie} suele usarse para notas de ${serie[1]==="C"?"crédito":"débito"} y el tipo registrado es ${tipo} ${tipoTxt(tipo)}: revisa el tipo de comprobante`);
+    else if(R&&((tipo==="07"&&/^[FB]D[A-Z0-9]{2}$/.test(serie))||(tipo==="08"&&/^[FB]C[A-Z0-9]{2}$/.test(serie))))add("fmt_tipo","serie","warn",`Serie ${serie} suele usarse para notas de ${serie[1]==="C"?"crédito":"débito"} y el tipo registrado es ${tipo} ${tipoTxt(tipo)}: revisa el tipo de comprobante`);
+    else if(!R&&serie.length>20)add("fmt_serie","serie","warn",`Serie con ${serie.length} caracteres: el máximo es 20`);
   }
   /* 3. número */
   if(num){
@@ -2475,7 +2484,7 @@ function armarCompras(){
     const xs=f.clave?porClave.get(f.clave)||[]:[],x=xs[0],flags=[];
     const fila={origen:"excel",fila:f.fila,corr:f.corr,ruc:f.doc.replace(/\D/g,"")||f.doc,docTipo:f.docTipo||"",proveedor:f.nombre,tipo:f.tipo,serie:f.serie,numero:f.numero,
       fechaX:f.fecha||f.fechaOrig,fechaT:"",totalX:f.total,totalT:null,dif:null,estado:"",condicion:"",domicilio:"",lineas:xs.map(z=>z.linea),clave:f.clave,tc:f.tc,falta:f.falta,
-      fuente:"",formato:[...(f.formato||[]),...revisarTC(f)],diag:[]};
+      fuente:"",formato:[...(f.formato||[]),...revisarTC(f),...(emp&&f.doc.replace(/\D/g,"")===emp&&rcTipo(f.tipo)!=="04"?[{k:"fmt_mismo_ruc",g:"doc",nivel:"warn",msg:`El proveedor tiene el mismo RUC de la empresa (${emp}): revisa; solo es normal en la liquidación de compra (04)`}]:[])],diag:[]};
     if(f.clave&&enExcel[f.clave]>1)flags.push("dup_excel");
     if(xs.length>1)flags.push("dup_txt");
     if(x){
@@ -2488,8 +2497,8 @@ function armarCompras(){
       fila.diag=diagTexto(fila);if(fila.diag.length)flags.push("observado");
     }else{
       const a=rcParaApi(f,emp),p=paraSunat(a);
-      const g=p.motivo?{resultado:"no_validable",detalle:p.motivo}:DB.validaciones.get(p.clave)||{resultado:"pendiente",detalle:""};
-      fila.api=g;fila.claveApi=p.clave;fila.detalle=g.detalle||"";fila.observaciones=g.observaciones||[];fila.validadoEn=g.validadoEn||"";
+      const g0=p.motivo?null:DB.validaciones.get(p.clave),g=p.motivo?{resultado:"no_validable",detalle:p.motivo}:cpeVigenteEn(g0,f,E,x=>rcParaApi(x,emp))||{resultado:"pendiente",detalle:"",cambio:!!g0};
+      fila.api=g;fila.claveApi=p.clave;fila.pista=g.pista||"";fila.pistaBuscada=!!g.pistaBuscada;fila.detalle=g.detalle||"";fila.observaciones=g.observaciones||[];fila.validadoEn=g.validadoEn||"";
       if(g.estadoCp!=null||g.estadoRuc){fila.estado=CP_TXT[g.estadoCp]||String(g.estadoCp??"");fila.condicion=RUC_TXT[g.estadoRuc]||String(g.estadoRuc??"");fila.domicilio=DOM_TXT[g.condDomiRuc]||String(g.condDomiRuc??"");fila.fuente="sunat"}
       if(conTxt&&fila.fuente==="sunat")flags.push("via_sunat");
       fila.diag=g.resultado==="valido"||(g.resultado==="pendiente"&&conTxt)?[]:diagnosticos(g);
@@ -2523,7 +2532,7 @@ function resumenCruce(res,nE,nX,modo){
   const fmt=g=>res.filter(r=>(r.formato||[]).some(x=>!g||x.g===g)).length;
   return {modo:modo||"ambos",excel:nE,txt:nX,coincide:coinc,pct:base?Math.round(coinc/base*1000)/10:0,dif_importe:fl("dif_importe"),dif_fecha:fl("dif_fecha"),no_txt:c("no_txt"),solo_txt:c("solo_txt"),
     duplicado:res.filter(r=>r.flags.includes("dup_excel")||r.flags.includes("dup_txt")).length,observado:fl("observado"),incompleto:c("incompleto"),
-    pendiente:c("pendiente"),error:c("error"),no_validable:c("no_validable"),via_sunat:fl("via_sunat"),formato:fmt(),fmt_doc:fmt("doc"),fmt_serie:fmt("serie"),fmt_num:fmt("num"),fmt_tc:fmt("tc")};
+    pendiente:c("pendiente"),error:c("error"),no_validable:c("no_validable"),via_sunat:fl("via_sunat"),formato:fmt(),fmt_doc:fmt("doc"),fmt_serie:fmt("serie"),fmt_num:fmt("num"),fmt_tc:fmt("tc"),conteo:conteoCompras(res,modo||"ambos")};
 }
 function rcRecalcular(){
   if(!RC.excel&&!RC.txt){RC.res=null;RC.validado=false;return}
@@ -2532,11 +2541,11 @@ function rcRecalcular(){
   if(prev&&RC.guardado){RC.res.validadoEn=prev.validadoEn}
 }
 /* filas del registro que faltan consultar en SUNAT (las que no están en el TXT) */
-function rcPorConsultar(){
+function rcPorConsultar(o={}){
   if(!RC.res||RC.res.desdeHistorial||!RC.excel)return [];
   const emp=rcEmpresaRuc(),vistos=new Set(),out=[],porFila=new Map(RC.excel.filas.map(f=>[f.fila,f]));
   for(const r of RC.res.filas){
-    if(r.origen!=="excel"||!r.api||!["pendiente","error"].includes(r.api.resultado)||!r.clave)continue;
+    if(r.origen!=="excel"||!r.api||!r.clave)continue;const g=r.api.resultado;if(!(g==="pendiente"||g==="error"||(o.reintentar&&cpeReintentar(r.api))||(o.todos&&g!=="no_validable")))continue;
     const f=porFila.get(r.fila);if(!f)continue;
     const a=rcParaApi(f,emp),p=paraSunat(a);if(p.motivo||vistos.has(p.clave))continue;vistos.add(p.clave);out.push(a);
   }
@@ -2549,14 +2558,14 @@ async function rcCargarGuardados(){
     for(let i=0;i<emisores.length;i+=80){
       const {data,error}=await sb.from("validaciones_cpe").select("*").eq("ruc_empresa",emp).eq("libro","compras").in("ruc_emisor",emisores.slice(i,i+80));
       if(error)throw error;
-      for(const x of data||[])DB.validaciones.set(`${x.libro}|${x.ruc_emisor}|${x.cod_comp}|${x.serie}|${x.numero}`,{resultado:x.resultado,detalle:x.detalle,estadoCp:x.estado_cp,estadoRuc:x.estado_ruc,condDomiRuc:x.cond_domicilio,observaciones:x.observaciones||[],validadoEn:x.validado_en});
+      for(const x of data||[])DB.validaciones.set(`${x.libro}|${x.ruc_emisor}|${x.cod_comp}|${x.serie}|${x.numero}`,cpeDeFila(x));
     }
     if(RC.res&&!RC.res.desdeHistorial){rcRecalcular();renderCompras()}
   }catch(err){aviso("No se pudieron leer las validaciones de compras guardadas: "+mensajeError(err))}
 }
-async function rcConsultarSunat(){
+async function rcConsultarSunat(o={}){
   if(RC.corriendo)return 0;
-  const lista=rcPorConsultar();if(!lista.length)return 0;
+  const lista=o.lista||rcPorConsultar(o);if(!lista.length)return 0;
   const emp=rcEmpresaRuc(),per=rcPeriodo();
   RC.corriendo=true;RC.cancelar=false;RC.progreso="";let hechos=0,errores=0;renderCompras();
   try{
@@ -2566,13 +2575,13 @@ async function rcConsultarSunat(){
       const guardar=[];
       for(const x of r.resultados||[]){
         const a=lote.find(z=>paraSunat(z).clave===x.id);if(!a)continue;
-        const c=clasificar(x);if(c.resultado==="error")errores++;
-        const v={...c,estadoCp:x.estadoCp??null,estadoRuc:x.estadoRuc??null,condDomiRuc:x.condDomiRuc??null,observaciones:x.observaciones||[],validadoEn:r.consultadoEn||ahoraTxt()};
+        const v=cpeNuevo(x,a,r.consultadoEn||ahoraTxt());if(v.resultado==="error")errores++;
         DB.validaciones.set(x.id,v);guardar.push(filaGuardar(a,v,emp,per));
       }
       if(/^\d{11}$/.test(emp)&&/^\d{6}$/.test(per))await guardarResultados(guardar);
       hechos+=lote.length;RC.progreso=`${hechos} de ${lista.length}`;rcRecalcular();renderCompras();
     }
+    if(!RC.cancelar){const nP=await pistasDe(lista,{emp,per,guardar:/^\d{11}$/.test(emp)&&/^\d{6}$/.test(per),progreso:(h,t)=>{RC.progreso=`buscando la causa ${h} de ${t}`;renderCompras()}});if(nP)setTimeout(()=>aviso(`Se encontró la causa de ${nP} comprobante(s) que SUNAT no encontraba: revisa «SUNAT lo encuentra con otro dato».`),3400);rcRecalcular()}
     if(RC.cancelar)aviso(`Consulta detenida: ${hechos} de ${lista.length} comprobantes consultados en SUNAT.`);
     else if(errores)aviso(`${errores} comprobante(s) con error de consulta: pulsa otra vez «Validar comprobantes» para reintentarlos.`);
   }catch(err){aviso(err.message);VAL.conexion={configurado:false,mensaje:err.message}}
@@ -2629,8 +2638,8 @@ async function rcValidar(){
   if(!RC.excel&&!RC.txt){aviso("Carga el Registro de Compras (Excel), el TXT del validador o ambos");return}
   if(RC.corriendo)return;
   rcRecalcular();RC.guardado=null;RC.orden={col:"corr",dir:1};renderCompras();
-  const n=rcPorConsultar().length;
-  if(n)await rcConsultarSunat();
+  const n=rcPorConsultar({reintentar:true}).length;
+  if(n)await rcConsultarSunat({reintentar:true});
   rcRecalcular();RC.validado=true;renderCompras();
   const s=RC.res.resumen;
   aviso(`Validación lista: ${s.coincide} de ${s.modo==="txt"?s.txt:s.excel} validados (${s.pct}%)${s.formato?` · ${s.formato} con errores de formato`:""}`);
@@ -2660,6 +2669,8 @@ let RC_COLS=RC_COLS_TODAS;
 /* un filtro puede ser un resultado, una marca (diferencia, observado…), una causa (anulado, no habido…) o un error de formato */
 function rcCumple(r,k){
   if(!k)return true;
+  if(k==="est_formato")return (r.formato||[]).length>0;
+  if(k.startsWith("est_")){const m=RC.res&&(RC.res.modo||(RC.res.resumen&&RC.res.resumen.modo));return r.origen===(m==="txt"?"txt":"excel")&&estCompras(r)===k.slice(4)}
   if(k==="duplicado")return r.flags.includes("dup_excel")||r.flags.includes("dup_txt");
   if(k==="formato")return (r.formato||[]).length>0;
   if(k.startsWith("fmtg_"))return (r.formato||[]).some(x=>x.g===k.slice(5));
@@ -2705,7 +2716,7 @@ function rcCelda(r,k){
   else if(k==="resultado"){const [cl,tx]=RC_RES[v];
     html=`<span class="chip ${cl}">${tx}</span>${r.flags.filter(f=>f!==v).map(f=>`<div class="note">${escH(RC_FLAG[f])}</div>`).join("")}`
       +(r.diag||[]).filter(d=>d!=="pendiente").map(d=>`<div class="diag-t" title="${escH(DIAG_INFO[d].porque)}">${escH(DIAG_INFO[d].titulo)}</div>`).join("")
-      +(r.formato||[]).map(x=>`<div class="fmt-t fmt-${x.nivel}">${escH(x.msg)}</div>`).join("")}
+      +(r.pista?`<div class="fmt-t fmt-bad pista-t">${escH(r.pista)}</div>`:"")+(r.formato||[]).map(x=>`<div class="fmt-t fmt-${x.nivel}">${escH(x.msg)}</div>`).join("")}
   else if(k==="corr")html=r.origen==="txt"?`<span class="note">TXT línea ${r.lineas[0]}</span>`:`${escH(v||"")}<div class="note">fila ${r.fila}</div>`;
   else if(k==="proveedor")html=escH(v||"")||'<span class="note">—</span>';
   else if(k==="ruc")html=(v?escH(v):'<span class="note">—</span>')+(r.docTipo&&docTipoNorm(r.docTipo)!=="6"?`<div class="note">${escH(DOC_IDENT[docTipoNorm(r.docTipo)]?DOC_IDENT[docTipoNorm(r.docTipo)][0]:"Doc. "+r.docTipo)}</div>`:"");
@@ -2730,10 +2741,10 @@ function renderCompras(conError){
   const nFmt=E?E.filas.filter(f=>f.formato.length).length:0;
   fi("#rcExcelInfo","#rcExcelNombre",E,E&&`<b>${E.filas.length}</b> comprobante(s) · ${E.fuente==="liquidacion"?`hoja «${escH(E.hoja)}», cargada junto con las ventas`:`hoja «${escH(E.hoja)}» desde la fila ${E.primeraFila}`} · periodo ${E.periodo?perLabel(E.periodo).toLowerCase():"no indicado"} · cargado ${fechaHora(E.cargadoEn)}${E.problemas.length?`<div class="rc-warn">${E.problemas.length} fila(s) con datos incompletos: ${escH(E.problemas.slice(0,3).join(" · "))}${E.problemas.length>3?"…":""}</div>`:""}${nFmt?`<div class="rc-warn">${nFmt} fila(s) con errores de formato (documento, serie o número): ver «Alertas».</div>`:""}`);
   fi("#rcTxtInfo","#rcTxtNombre",T,T&&`<b>${T.lineas.length}</b> línea(s) leída(s) · fechas de ${perLabel(T.periodo).toLowerCase()} · cargado ${fechaHora(T.cargadoEn)}${T.errores.length?`<div class="rc-warn">${T.errores.length} línea(s) no se pudieron leer: ${escH(T.errores.slice(0,3).map(x=>`línea ${x.n}: ${x.msg}`).join(" · "))}${T.errores.length>3?"…":""}</div>`:""}${E&&E.periodo&&T.periodo!==E.periodo?`<div class="rc-warn">Las fechas del TXT son mayormente de ${perLabel(T.periodo).toLowerCase()} y el registro es de ${perLabel(E.periodo).toLowerCase()}: revisa que sean de la misma empresa y periodo.</div>`:""}`);
-  const listo=!!(E||T)&&!(R&&R.desdeHistorial),pend=rcPorConsultar().length;
+  const listo=!!(E||T)&&!(R&&R.desdeHistorial),pend=rcPorConsultar().length,pendR=rcPorConsultar({reintentar:true}).length;
   const b=q("#rcValidar");b.disabled=!listo||RC.corriendo;
-  b.textContent=RC.corriendo?`Consultando SUNAT… ${RC.progreso||""}`:pend?`Validar comprobantes (${pend} con SUNAT)`:"Validar comprobantes";
-  q("#rcCancelar").hidden=!RC.corriendo;
+  b.textContent=RC.corriendo?`Consultando SUNAT… ${RC.progreso||""}`:pendR?`Validar comprobantes (${pendR} con SUNAT)`:"Validar comprobantes";
+  q("#rcCancelar").hidden=!RC.corriendo;q("#rcReconsultar").hidden=!(R&&!R.desdeHistorial&&E)||RC.corriendo;
   q("#rcEstadoCarga").textContent=R&&R.desdeHistorial?"Validación guardada (solo lectura). Carga los archivos para validar de nuevo."
     :RC.corriendo?"Consultando cada comprobante en SUNAT…"
     :R&&(RC.guardado||RC.validado)?`Validado ${fechaHora(R.validadoEn)}${R.modo==="ambos"?` con tolerancia S/ ${R.tol.toFixed(2)}`:""}${RC.guardado?" · guardado en el historial":DB.v5?"":" · solo en esta pestaña (falta la actualización v5)"}${pend?` · ${pend} sin respuesta de SUNAT: vuelve a pulsar «Validar comprobantes» para reintentar`:""}`
@@ -2746,6 +2757,7 @@ function renderCompras(conError){
   if(!R)return;
   const s=R.resumen,modo=R.modo||s.modo||"ambos";RC_COLS=rcCols(modo);
   const fsel=q("#rcFRes").value;
+  {const c=s.conteo||conteoCompras(R.filas,modo);q("#rcConteoBox").innerHTML=htmlConteo(c,"data-rcf",fsel,c.soloTxt?`y ${c.soloTxt} línea(s) del TXT que no están en el registro`:"")}
   const kpi=(t,v,sub,cl,f)=>`<button type="button" class="kpi-btn${fsel===f&&f?" activo":""}" ${f!=null?`data-rcf="${f}"`:"disabled"}><div class="eyebrow">${t}</div><div class="v"${cl?` style="color:var(--${cl})"`:""}>${v}</div><div class="s">${sub}</div></button>`;
   const rev=modo==="excel"?[["Observados",s.observado,"anulados, no existen, de baja o no habidos","bad","observado"],["Por consultar",s.pendiente,"aún sin respuesta de SUNAT","info","pendiente"],["Error de consulta",s.error,"SUNAT no respondió","warn","error"],["No validables",s.no_validable,"tickets, servicios públicos o sin RUC","","no_validable"],["Duplicados",s.duplicado,"clave repetida","warn","duplicado"],["Incompletos",s.incompleto,"sin RUC, serie o número","warn","incompleto"]]
     :modo==="txt"?[["Observados",s.observado,"no ACEPTADO, ACTIVO o HABIDO","bad","observado"],["Duplicados",s.duplicado,"clave repetida","warn","duplicado"]]
@@ -2764,7 +2776,7 @@ function renderCompras(conError){
   const cont=k=>R.filas.filter(r=>rcCumple(r,k)).length;
   const causas=[...new Set(R.filas.flatMap(r=>r.diag||[]))].filter(k=>k!=="pendiente");
   const fmts=Object.keys(FMT_INFO).filter(k=>cont(k));
-  fr.innerHTML=`<option value="">Todos</option><optgroup label="Resultado">${Object.entries(RC_RES).filter(([k])=>cont(k)||k===fsel).map(([k,[,t]])=>`<option value="${k}">${t} (${cont(k)})</option>`).join("")}</optgroup>`
+  fr.innerHTML=`<option value="">Todos</option><optgroup label="Conteo">${CONTEO_IT.map(([k,,t])=>`<option value="est_${k}">${t} (${cont("est_"+k)})</option>`).join("")}</optgroup><optgroup label="Resultado">${Object.entries(RC_RES).filter(([k])=>cont(k)||k===fsel).map(([k,[,t]])=>`<option value="${k}">${t} (${cont(k)})</option>`).join("")}</optgroup>`
     +(causas.length?`<optgroup label="Por qué no valida">${causas.map(k=>`<option value="${k}">${escH(DIAG_INFO[k].titulo)} (${cont(k)})</option>`).join("")}</optgroup>`:"")
     +`<optgroup label="Registro mal digitado"><option value="formato">Todos con errores de formato (${s.formato||0})</option>${Object.keys(FMT_GRUPO).map(g=>`<option value="fmtg_${g}">${FMT_GRUPO[g]} (${s["fmt_"+g]||0})</option>`).join("")}${fmts.map(k=>`<option value="${k}">· ${escH(FMT_INFO[k].titulo)} (${cont(k)})</option>`).join("")}</optgroup>`;
   fr.value=fsel;if(fr.value!==fsel)fr.value="";
@@ -2796,7 +2808,7 @@ function renderRcAlertas(){
   const causas={};for(const r of R.filas)for(const d of r.diag||[])if(d!=="pendiente")causas[d]=(causas[d]||0)+1;
   const valores={};for(const r of R.filas)for(const d of r.diag||[]){const v=d==="obs_ruc"?r.condicion:d==="obs_domicilio"?r.domicilio:/^obs_/.test(d)?r.estado:"";if(v){valores[d]=valores[d]||{};valores[d][v]=(valores[d][v]||0)+1}}
   for(const k of Object.keys(causas).sort((a,b)=>DIAG_ORDEN[DIAG_INFO[a].nivel]-DIAG_ORDEN[DIAG_INFO[b].nivel]||causas[b]-causas[a])){const D=DIAG_INFO[k];
-    out.push([DIAG_ORDEN[D.nivel],tarjeta(k,D.nivel,D.titulo,escH(D.porque)+(valores[k]?` Valores recibidos: ${Object.entries(valores[k]).map(([v,c])=>`<b>${escH(v)}</b> (${c})`).join(", ")}.`:""),D.accion,causas[k])])}
+    out.push([DIAG_ORDEN[D.nivel],tarjeta(k,D.nivel,D.titulo,escH(D.porque)+(k==="obs_pista"?ejemplosPista(R.filas.filter(r=>r.pista).map(r=>[r.origen==="txt"?`línea ${r.lineas[0]}`:`fila ${r.fila}`,r.pista])):"")+(k!=="obs_pista"&&valores[k]?` Valores recibidos: ${Object.entries(valores[k]).map(([v,c])=>`<b>${escH(v)}</b> (${c})`).join(", ")}.`:""),D.accion,causas[k])])}
   /* 2. cruce con el TXT */
   for(const [k,[nv,t,p,a]] of Object.entries(RC_ALERTA))if(s[k])out.push([DIAG_ORDEN[nv],tarjeta(k,nv,t,escH(p),a,s[k])]);
   /* 3. formato del registro */
@@ -2823,6 +2835,7 @@ function rcDetalle(i){
   q("#dlgRcCuerpo").innerHTML=`<div><span class="chip ${cl}">${tx}</span> ${r.flags.map(fl=>`<span class="chip muted">${escH(RC_FLAG[fl])}</span>`).join(" ")}${r.nota?` <span class="note">${escH(r.nota)}</span>`:""}</div>
     ${(r.formato||[]).length?`<div class="fmt-box"><div class="eyebrow">Registro mal digitado</div><ul>${r.formato.map(z=>`<li class="fmt-${z.nivel}">${escH(z.msg)}<div class="note">${escH(FMT_INFO[z.k].accion)}</div></li>`).join("")}</ul></div>`:""}
     ${diag.length?`<div class="fmt-box"><div class="eyebrow">Por qué no valida y qué hacer</div><ul>${diag.map(d=>`<li><b>${escH(DIAG_INFO[d].titulo)}.</b> ${escH(DIAG_INFO[d].porque)}<div class="note"><b>Qué hacer:</b> ${escH(DIAG_INFO[d].accion)}</div></li>`).join("")}</ul>${r.detalle&&api?`<p class="note">Respuesta de SUNAT: ${escH(r.detalle)}${(r.observaciones||[]).length?` · ${escH(r.observaciones.join(" · "))}`:""}</p>`:""}</div>`:""}
+    ${rcDetalleExtra(r,f,i)}
     <div class="scroll"><table class="rc-cmp"><thead><tr><th>Dato</th><th>Registro (Excel)</th><th>${fuenteTxt}</th><th></th></tr></thead><tbody>
       ${cmp(r.docTipo&&docTipoNorm(r.docTipo)!=="6"?`Documento del proveedor (${escH(DOC_IDENT[docTipoNorm(r.docTipo)]?DOC_IDENT[docTipoNorm(r.docTipo)][0]:r.docTipo)})`:"RUC proveedor",r.origen==="txt"?"":r.ruc,hay||r.origen==="txt"||api?r.ruc:"",hay?true:null)}
       ${cmp("Proveedor",r.proveedor,"",null)}
@@ -2871,7 +2884,7 @@ async function rcExportar(soloFiltrados){
   const cols=C.map(x=>x[1]),idx=k=>C.findIndex(x=>x[0]===k);
   const val=(r,k)=>({corr:r.origen==="txt"?`TXT línea ${r.lineas[0]}`:(r.corr||`fila ${r.fila}`),doctipo:r.docTipo||"",ruc:r.ruc,proveedor:r.proveedor,tipo:r.tipo,serie:r.serie,numero:r.numero,fechaX:r.fechaX,fechaT:r.fechaT,
     totalX:r.totalX,totalT:r.totalT,dif:r.dif||(r.dif===0?0:""),tc:+r.tc>1.2?+r.tc:"",estado:r.estado,condicion:r.condicion,domicilio:r.domicilio,fuente:r.fuente==="txt"?"TXT":r.fuente==="sunat"?"SUNAT":"",resultado:RC_RES[r.resultado][1],
-    porque:(r.diag||[]).filter(d=>d!=="pendiente").map(d=>DIAG_INFO[d].titulo).join(" · "),formato:(r.formato||[]).map(x=>x.msg).join(" · "),obs:[...r.flags.map(f=>RC_FLAG[f]),r.nota,r.fuente==="sunat"&&r.resultado!=="coincide"?r.detalle:""].filter(Boolean).join(" · ")})[k];
+    porque:[...(r.diag||[]).filter(d=>d!=="pendiente").map(d=>DIAG_INFO[d].titulo),r.pista].filter(Boolean).join(" · "),formato:(r.formato||[]).map(x=>x.msg).join(" · "),obs:[...r.flags.map(f=>RC_FLAG[f]),r.nota,r.fuente==="sunat"&&r.resultado!=="coincide"?r.detalle:""].filter(Boolean).join(" · ")})[k];
   const fila=r=>C.map(([k])=>val(r,k));
   const color=lista=>(k,i)=>{const r=lista[k],c=C[i][0];
     if(c==="resultado")return r.resultado==="coincide"?XL.verde:RC_RES[r.resultado][0]==="bad"?XL.rojo:RC_RES[r.resultado][0]==="muted"||r.resultado==="pendiente"?null:XL.ambar;
@@ -2891,7 +2904,7 @@ async function rcExportar(soloFiltrados){
     ...(modo==="ambos"?[["Diferencia de importe",s.dif_importe],["Diferencia de fecha",s.dif_fecha],["No encontrados en TXT",s.no_txt],["Solo en TXT",s.solo_txt],["Validados en SUNAT (no estaban en el TXT)",s.via_sunat||0]]:[]),
     ...(modo==="excel"?[["Por consultar",s.pendiente||0],["Error de consulta",s.error||0],["No validables",s.no_validable||0]]:[]),
     ["Duplicados",s.duplicado],["Estado observado",s.observado],...(conX?[["Datos incompletos",s.incompleto]]:[]),
-    ["Registro mal digitado (comprobantes)",s.formato||0],["· Documento del proveedor",s.fmt_doc||0],["· Serie",s.fmt_serie||0],["· Número",s.fmt_num||0],["· Tipo de cambio",s.fmt_tc||0]];
+    ["Registro mal digitado (comprobantes)",s.formato||0],["· Documento del proveedor",s.fmt_doc||0],["· Serie",s.fmt_serie||0],["· Número",s.fmt_num||0],["· Tipo de cambio",s.fmt_tc||0],...(s.conteo?[["",""],["CONTEO POR ARCHIVO",""],...filasConteo(s.conteo)]:[])];
   const difs=filas.filter(r=>r.resultado!=="coincide"||(r.formato||[]).length);
   const base=`VALIDACION_COMPRAS_${nombreArchivo(razon)}_${per}${soloFiltrados?"_FILTRADO":""}.xlsx`;
   await exportarFormato(base,[
@@ -2916,7 +2929,7 @@ function renderRcHistorial(){
   q("#rcHistNota").textContent=`Cada validación se guarda con la empresa, el periodo, los archivos, la fecha y el usuario.${todas?"":" Mostrando solo esta empresa."}`;
   tb.innerHTML=lista.length?lista.slice(0,60).map(h=>{const e=DB.empresas.find(x=>x.ruc===h.ruc_empresa);const s=h.resumen||{};const base=s.modo==="txt"?s.txt:s.excel;return `<tr${RC.res&&RC.res.histId===h.id?' class="sel"':""}>
     <td class="note">${fechaHora(h.creado_en)}</td><td>${e?marca(e)+" "+escH(e.nombre):escH(h.razon_social||h.ruc_empresa)}</td><td>${perLabel(h.periodo)}</td>
-    <td class="wrap note" style="max-width:260px">${[h.archivo_excel,h.archivo_txt].filter(Boolean).map(escH).join("<br>")}</td><td class="num">${base??"—"}</td><td class="num">${s.coincide??"—"}${s.pct!=null?` <span class="note">(${s.pct}%)</span>`:""}</td>
+    <td class="wrap note" style="max-width:260px">${[h.archivo_excel,h.archivo_txt].filter(Boolean).map(escH).join("<br>")}</td><td class="num">${base??"—"}</td><td class="num">${s.coincide??"—"}${s.pct!=null?` <span class="note">(${s.pct}%)</span>`:""}${s.conteo?`<div class="note">${s.conteo.aceptado} aceptados · ${s.conteo.rechazado} rechazados</div>`:""}</td>
     <td class="note">${escH(h.usuario_email||"")}</td>
     <td style="white-space:nowrap"><button class="btn ghost sm" type="button" data-rchist="${h.id}">Ver</button>${DB.user&&h.usuario_id===DB.user.id?` <button class="linkbtn bad" type="button" data-rchistdel="${h.id}" aria-label="Eliminar validación">Eliminar</button>`:""}</td></tr>`}).join("")
     :`<tr class="empty-row"><td colspan="8">${todas?"Todavía no hay validaciones guardadas.":"Esta empresa todavía no tiene validaciones guardadas."}</td></tr>`;
@@ -3227,13 +3240,13 @@ const CONCAR_COLS=[["sub","Sub Diario","Código del subdiario (Tabla 02)","2 car
   ["maq","Nro Máq. Registradora Tipo Doc. Ref.","","20 caracteres"],["bref","Base Imponible Documento Referencia","","Numérico 14,2"],["igvp","IGV Documento Provisión","","Numérico 14,2"],
   ["tmq","Tipo Referencia en estado MQ","","2 caracteres"],["serieq","Número Serie Caja Registradora","","15 caracteres"],["fop","Fecha de Operación","","dd/mm/aaaa"],["ttasa","Tipo de Tasa","","5 caracteres"],
   ["tasa","Tasa Detracción/Percepción","","Numérico 4,2"],["bdusd","Importe Base Detracción/Percepción Dólares","","Numérico 14,2"],["bdpen","Importe Base Detracción/Percepción Soles","","Numérico 14,2"],
-  ["tcf","Tipo Cambio para 'F'","","Numérico 11,6"],["igvsc","Importe de IGV sin derecho crédito fiscal","","Numérico 14,2"]];
+  ["tcf","Tipo Cambio para 'F'","","Numérico 11,6"],["igvsc","Importe de IGV sin derecho crédito fiscal","","Numérico 14,2"],["tasaigv","Tasa IGV","Ingresar tasa de 0,10 y 18, únicos valores permitidos.","Numérico 14,2"]];
 const CAMPO_DE_TITULO=t=>{t=nrm(t);
   const R=[["sub",/^SUB ?DIARIO/],["num",/NUMERO DE COMPROBANTE/],["fecha",/FECHA DE COMPROBANTE/],["moneda",/CODIGO DE MONEDA/],["glosa",/GLOSA PRINCIPAL/],["ftc",/FECHA TIPO DE CAMBIO/],["tcf",/TIPO CAMBIO PARA/],["tc",/^TIPO DE CAMBIO$/],
     ["tconv",/TIPO DE CONVERSION/],["flag",/FLAG DE CONVERSION/],["cuenta",/CUENTA CONTABLE/],["anexoaux",/ANEXO AUXILIAR/],["anexo",/CODIGO DE ANEXO/],["cc",/CENTRO DE COSTO/],["dh",/DEBE ?\/ ?HABER/],
     ["imp",/IMPORTE ORIGINAL/],["bdusd",/DETRACCION.*DOLARES|PERCEPCION.*DOLARES/],["bdpen",/DETRACCION.*SOLES|PERCEPCION.*SOLES/],["usd",/IMPORTE EN DOLARES/],["pen",/IMPORTE EN SOLES/],["tref",/TIPO DE DOCUMENTO (DE )?REFERENCIA/],["nref",/NUMERO DE DOCUMENTO (DE )?REFERENCIA/],
     ["fref",/FECHA (DE )?DOCUMENTO (DE )?REFERENCIA/],["maq",/MAQ.*REGISTRADORA/],["bref",/BASE IMPONIBLE DOCUMENTO/],["igvp",/IGV DOCUMENTO PROVISION/],["tmq",/ESTADO MQ/],["serieq",/SERIE CAJA/],
-    ["fop",/FECHA DE OPERACION/],["ttasa",/TIPO DE TASA/],["tasa",/^TASA/],["igvsc",/SIN DERECHO/],["tdoc",/^TIPO DE DOCUMENTO$/],["ndoc",/^NUMERO DE DOCUMENTO$/],["fdoc",/^FECHA DE DOCUMENTO$/],["fven",/FECHA DE VENCIMIENTO/],
+    ["fop",/FECHA DE OPERACION/],["ttasa",/TIPO DE TASA/],["tasaigv",/^TASA IGV/],["tasa",/^TASA/],["igvsc",/SIN DERECHO/],["tdoc",/^TIPO DE DOCUMENTO$/],["ndoc",/^NUMERO DE DOCUMENTO$/],["fdoc",/^FECHA DE DOCUMENTO$/],["fven",/FECHA DE VENCIMIENTO/],
     ["area",/CODIGO DE AREA/],["glosad",/GLOSA DETALLE/],["mpago",/MEDIO DE PAGO/]];
   for(const [k,re] of R)if(re.test(t))return k;return null};
 /* cuentas sugeridas del PCGE (se cambian en «Cuentas de la empresa») */
@@ -3245,6 +3258,8 @@ const CTA_DEF={
   "planilla|neto":"4111","planilla|ingreso":"6211","planilla|0201":"6221","planilla|0115":"6215","planilla|0118":"6215","planilla|0406":"6214","planilla|0407":"6214","planilla|0312":"6214","planilla|0313":"6214",
   "planilla|0904":"6291","planilla|0909":"6221","planilla|0605":"40173","planilla|0607":"40321","planilla|0601":"4171","planilla|0606":"4171","planilla|0608":"4171","planilla|0602":"4039",
   "planilla|07":"1412","planilla|06":"4171","planilla|0804":"6271>40311","planilla|08":"6271>4031",
+  "ventas|icbper":"40189","planilla|sueldo_oficina":"6211","planilla|sueldo_operativa":"6211","planilla|vac_pagada":"4115","planilla|grati_pagada":"4114","planilla|cts_pagada":"4151","planilla|afp":"4171",
+  "planilla|prov_grati":"6214","planilla|prov_grati_h":"4114","planilla|prov_cts":"6291","planilla|prov_cts_h":"4151","planilla|prov_vac":"6215","planilla|prov_vac_h":"4115","planilla|0811":"6271>4031",
   "bancos|banco":"1041","bancos|anexo_banco":"","bancos|palabra:ITF":"6412","bancos|palabra:COMISION":"6391","bancos|palabra:MANTENIMIENTO":"6391","bancos|palabra:PORTES":"6391"
 };
 const CTA={porRuc:{},plantilla:{}};
@@ -3276,98 +3291,13 @@ async function guardarCuentas(ruc,lista){
   for(const f of vacias)delete m[ctaKey(f.grupo,f.clave)];
   return true;
 }
-const CON={tab:"ventas",ruc:"",periodo:"",manual:{},bancos:null,pendientes:[],res:null,num:1,porTrab:true};
+const CON={tab:"ventas",ruc:"",periodo:"",manual:{},bancos:null,pendientes:[],res:null,num:1,porTrab:true,docs:{},origen:{},plSub:"planilla",numBbss:2,revisado:{},ccEdit:{},leyendo:null,planBuscar:"",ccLista:null};
 const r2c=n=>Math.round((+n||0)*100)/100;
 const ultimoDia=p=>{const y=+p.slice(0,4),m=+p.slice(4);return `${p2(new Date(Date.UTC(y,m,0)).getUTCDate())}/${p2(m)}/${y}`};
 const mesDe=f=>{const m=String(f||"").match(/^\d{2}\/(\d{2})\/(\d{4})$/);return m?m[2]+m[1]:""};
-function concarEmpresa(){
-  const t=CON.tab;
-  if(t==="ventas")return {ruc:VAL.ruc,periodo:VAL.periodo};
-  if(t==="compras")return {ruc:rcEmpresaRuc(),periodo:rcPeriodo()};
-  if(t==="planilla"){const a=ENGINE&&ENGINE.asientoPlanilla&&ENGINE.asientoPlanilla();return a?{ruc:a.ruc,periodo:a.periodo}:{ruc:CTX.ruc,periodo:CTX.periodo}}
-  return {ruc:CTX.ruc,periodo:CTX.periodo};
-}
 /* una línea de asiento */
 function lineaC(o){return {sub:"",num:"",fecha:"",moneda:"MN",glosa:"",tc:"",tconv:"V",flag:"S",cuenta:"",anexo:"",cc:"",dh:"D",imp:0,tdoc:"",ndoc:"",fdoc:"",fven:"",glosad:"",tref:"",nref:"",fref:"",...o}}
 const ANEXO_RE=/^(12|13|14|16|17|38|41|42|43|44|45|46|47)/;
-function asientosVentas(ruc,periodo,usadas,avisos){
-  const sub=cta(ruc,"general","sub_ventas",usadas),cc=ctaConf(ruc,"general","centro_costo");
-  const fs=VAL.ruc===ruc?VAL.libros.ventas:[];const out=[];let n=CON.num;
-  for(const f of fs){
-    const total=Math.abs(+f.total||0);if(!total){avisos.push(`${f.serie}-${f.numero}: importe 0 (¿anulado?), no genera asiento`);continue}
-    const igv=Math.min(Math.abs(+f.igv||0),total),dol=(+f.tc||0)>1.2,tc=dol?+f.tc:0;
-    const nc=f.tipo==="07",D=nc?"H":"D",H=nc?"D":"H";
-    const totM=dol?r2c(total/tc):total,igvM=dol?r2c(igv/tc):igv,ingM=r2c(totM-igvM);
-    const fechaA=mesDe(f.fecha)===periodo?f.fecha:ultimoDia(periodo);
-    const num=periodo.slice(4)+String(n++).padStart(4,"0");
-    const comun={sub,num,fecha:fechaA,moneda:dol?"US":"MN",tc:dol?tc:"",tconv:dol?"C":"V",glosa:`VENTA ${f.serie}-${f.numero} ${f.nombre||""}`.slice(0,40),tdoc:cta(ruc,"general","tdoc:"+f.tipo,usadas)||"OT",ndoc:`${f.serie}-${f.numeroOrig||f.numero}`,fdoc:f.fecha,fven:f.fecha,glosad:(f.nombre||"").slice(0,30),cc:""};
-    const ref=nc&&f.ref?{tref:"FT",nref:f.ref.ndoc||"",fref:f.ref.fecha||""}:{};
-    out.push({clave:`V|${f.serie}-${f.numero}`,doc:`${f.tipo} ${f.serie}-${f.numero}`,nombre:f.nombre,lineas:[
-      lineaC({...comun,...ref,cuenta:cta(ruc,"ventas","cliente",usadas),anexo:f.doc||"",dh:D,imp:totM}),
-      ...(igvM?[lineaC({...comun,...ref,cuenta:cta(ruc,"ventas","igv",usadas),dh:H,imp:igvM})]:[]),
-      lineaC({...comun,...ref,cuenta:cta(ruc,"ventas","ingreso",usadas),cc,dh:H,imp:ingM})]});
-  }
-  if(fs.length&&!fs.some(f=>+f.igv))avisos.push("No encontré la columna IGV en el registro de ventas: todo el importe va a la cuenta de ingreso.");
-  return out;
-}
-function cuentaGasto(ruc,f,usadas){
-  const man=CON.manual["C|"+f.clave];if(man)return {cuenta:man,origen:"elegida aquí"};
-  const p=ctaConf(ruc,"compras","prov:"+String(f.doc||"").replace(/\D/g,""));if(p)return {cuenta:p,origen:"regla del proveedor"};
-  const t=ctaConf(ruc,"compras","tipo:"+rcTipo(f.tipo));if(t)return {cuenta:t,origen:`regla del tipo ${rcTipo(f.tipo)}`};
-  return {cuenta:cta(ruc,"compras","gasto",usadas),origen:"cuenta por defecto"};
-}
-function asientosCompras(ruc,periodo,usadas,avisos){
-  const sub=cta(ruc,"general","sub_compras",usadas),cc=ctaConf(ruc,"general","centro_costo");
-  const E=RC.excel&&rcEmpresaRuc()===ruc?RC.excel.filas:[];const out=[];let n=CON.num;
-  for(const f of E){
-    const total=Math.abs(+f.total||0);if(!total){avisos.push(`${f.serie}-${f.numero}: importe 0, no genera asiento`);continue}
-    if(!f.serie||!f.numero){avisos.push(`Fila ${f.fila}: sin serie o número, no genera asiento`);continue}
-    const tipo=rcTipo(f.tipo),igv=Math.min(Math.abs(+f.igv||0),total),dol=(+f.tc||0)>1.2,tc=dol?+f.tc:0;
-    const nc=tipo==="07",D=nc?"H":"D",H=nc?"D":"H";
-    const totM=dol?r2c(total/tc):total,igvM=dol?r2c(igv/tc):igv,gasM=r2c(totM-igvM);
-    const fechaA=mesDe(f.fecha)===periodo?f.fecha:ultimoDia(periodo);
-    const num=periodo.slice(4)+String(n++).padStart(4,"0");
-    const g=cuentaGasto(ruc,{...f,clave:`${f.fila}`},usadas);
-    const doc=String(f.doc||"").replace(/\D/g,"")||f.doc||"";
-    const comun={sub,num,fecha:fechaA,moneda:dol?"US":"MN",tc:dol?tc:"",tconv:dol?"C":"V",glosa:`COMPRA ${f.serie}-${f.numero} ${f.nombre||""}`.slice(0,40),tdoc:cta(ruc,"general","tdoc:"+tipo,usadas)||"OT",ndoc:`${f.serie}-${f.numero}`,fdoc:f.fecha,fven:f.fvenc&&/^\d{2}\/\d{2}\/\d{4}$/.test(f.fvenc)?f.fvenc:f.fecha,glosad:(f.nombre||"").slice(0,30)};
-    const ref=nc&&f.fref?{tref:"FT",nref:f.nref||"",fref:f.fref}:{};
-    out.push({clave:`C|${f.fila}`,doc:`${tipo} ${f.serie}-${f.numero}`,nombre:f.nombre,ruc:doc,gasto:g,lineas:[
-      lineaC({...comun,...ref,cuenta:g.cuenta,cc,dh:D,imp:gasM}),
-      ...(igvM?[lineaC({...comun,...ref,cuenta:cta(ruc,"compras","igv",usadas),dh:D,imp:igvM})]:[]),
-      lineaC({...comun,...ref,cuenta:tipo==="02"?cta(ruc,"compras","honorarios",usadas):cta(ruc,"compras","proveedor",usadas),anexo:doc,dh:H,imp:totM})]});
-  }
-  if(E.length&&!E.some(f=>+f.igv))avisos.push("No encontré la columna IGV en el Registro de Compras: todo el importe va a la cuenta de gasto.");
-  if(E.some(f=>rcTipo(f.tipo)==="02"))avisos.push("Recibos por honorarios: el asiento va por el total; si hubo retención de 4ta, regístrala en CONCAR.");
-  return out;
-}
-function ctaPlanilla(ruc,code,usadas){
-  /* código exacto → grupo de 2 dígitos → ingreso por defecto */
-  for(const k of [code,code.slice(0,2)]){const c=ctaConf(ruc,"planilla",k);if(c)return c;}
-  for(const k of [code,code.slice(0,2)]){if(CTA_DEF[ctaKey("planilla",k)]!=null){usadas.add(ctaKey("planilla",k));return CTA_DEF[ctaKey("planilla",k)]}}
-  usadas.add("planilla|ingreso");return CTA_DEF["planilla|ingreso"];
-}
-function asientosPlanilla(ruc,periodo,usadas,avisos){
-  const a=ENGINE&&ENGINE.asientoPlanilla?ENGINE.asientoPlanilla():null;
-  if(!a||a.ruc!==ruc)return [];
-  const sub=cta(ruc,"general","sub_planilla",usadas),cc=ctaConf(ruc,"general","centro_costo"),neto=cta(ruc,"planilla","neto",usadas);
-  const ag=new Map(),add=(cuenta,dh,imp,anexo,glosad)=>{if(!imp)return;const k=`${cuenta}|${dh}|${anexo||""}`;const x=ag.get(k)||{cuenta,dh,imp:0,anexo:anexo||"",glosad:glosad||""};x.imp=r2c(x.imp+imp);ag.set(k,x)};
-  for(const w of a.trabajadores){
-    let ing=0,desc=0;
-    for(const l of w.lineas){
-      const c=l.code,v=r2c(l.a);if(!v)continue;
-      const cfg=ctaPlanilla(ruc,c,usadas);
-      if(/^0[67]/.test(c)){add(cfg,"H",v,/^0(60[168]|606)/.test(c)&&w.pension?w.pension.slice(0,18).toUpperCase():"",c==="0605"?"RENTA DE 5TA":"");desc+=v}
-      else if(/^08/.test(c)){const [d,h]=String(cfg).split(">");add(d,"D",v,"","");add(h||"4031","H",v,"","")}
-      else{add(cfg,"D",v,"","");ing+=v}
-    }
-    const n=r2c(ing-desc);if(n>0)add(neto,"H",n,CON.porTrab?w.doc:"",CON.porTrab?String(w.nombre).slice(0,30):"");
-  }
-  const lineas=[...ag.values()].sort((x,y)=>(x.dh===y.dh?0:x.dh==="D"?-1:1)||String(x.cuenta).localeCompare(String(y.cuenta))).map(x=>lineaC({sub,num:periodo.slice(4)+String(CON.num).padStart(4,"0"),fecha:ultimoDia(periodo),glosa:`PLANILLA DE REMUNERACIONES ${perLabel(periodo).toUpperCase()}`.slice(0,40),
-    cuenta:x.cuenta,anexo:x.anexo,cc:x.dh==="D"&&/^6/.test(x.cuenta)?cc:"",dh:x.dh,imp:x.imp,tdoc:"PL",ndoc:`PLA-${periodo}`,fdoc:ultimoDia(periodo),fven:ultimoDia(periodo),glosad:x.glosad}));
-  if(!lineas.length)return [];
-  if(a.trabajadores.some(w=>w.lineas.some(l=>/^0(601|606|608)/.test(l.code))))avisos.push("Aportes AFP: se usa como anexo el nombre de la AFP de cada trabajador; ajústalo si en CONCAR la AFP tiene otro código de anexo.");
-  return [{clave:"P",doc:`Planilla ${perLabel(periodo)}`,nombre:`${a.trabajadores.length} trabajador(es) · ${a.archivo||""}`,lineas}];
-}
 /* ---- Bancos: extracto en Excel/CSV ---- */
 function leerExtracto(wb,fname){
   const ws=wb.Sheets[wb.SheetNames[0]];const aoa=XLSX.utils.sheet_to_json(ws,{header:1,raw:true,defval:null});
@@ -3437,33 +3367,6 @@ function asientosBancos(ruc,periodo,usadas,avisos){
   return out;
 }
 /* revisión: cuadre, cuentas y anexos */
-function revisarAsientos(asientos){
-  const errores=[],avisos=[];
-  for(const a of asientos){
-    const d=r2c(a.lineas.filter(l=>l.dh==="D").reduce((s,l)=>s+l.imp,0)),h=r2c(a.lineas.filter(l=>l.dh==="H").reduce((s,l)=>s+l.imp,0));
-    a.debe=d;a.haber=h;a.cuadra=Math.abs(d-h)<0.005;
-    if(!a.cuadra)errores.push(`${a.doc}: no cuadra (debe ${money(d)} · haber ${money(h)})`);
-    for(const l of a.lineas){
-      if(!/^\d{2,12}$/.test(String(l.cuenta||"")))errores.push(`${a.doc}: cuenta «${l.cuenta||"vacía"}» no válida`);
-      if(ANEXO_RE.test(String(l.cuenta))&&!l.anexo)avisos.push(`${a.doc}: la cuenta ${l.cuenta} suele pedir código de anexo`);
-      if(l.imp<0)errores.push(`${a.doc}: importe negativo en ${l.cuenta}`);
-    }
-  }
-  return {errores:[...new Set(errores)],avisos:[...new Set(avisos)]};
-}
-function generarConcar(){
-  const {ruc,periodo}=concarEmpresa();CON.ruc=ruc;CON.periodo=periodo;
-  const usadas=new Set(),avisos=[];let asientos=[];
-  if(/^\d{11}$/.test(ruc)&&/^\d{6}$/.test(periodo)){
-    if(CON.tab==="ventas")asientos=asientosVentas(ruc,periodo,usadas,avisos);
-    else if(CON.tab==="compras")asientos=asientosCompras(ruc,periodo,usadas,avisos);
-    else if(CON.tab==="planilla")asientos=asientosPlanilla(ruc,periodo,usadas,avisos);
-    else if(CON.tab==="bancos")asientos=asientosBancos(ruc,periodo,usadas,avisos);
-  }
-  const rev=revisarAsientos(asientos);
-  CON.res={ruc,periodo,asientos,usadas:[...usadas],avisos:[...avisos,...rev.avisos],errores:rev.errores};
-  return CON.res;
-}
 /* ---- Excel para CONCAR ---- */
 function plantillaConcar(ruc){
   const x=(CTA.porRuc[ruc]||{})["general|plantilla"]||CTA.plantilla[ruc];
@@ -3482,7 +3385,7 @@ function leerPlantillaConcar(wb){
   }
   throw new Error("No encontré la fila de títulos con «Sub Diario» en la plantilla.");
 }
-function excelConcar(){
+function excelConcar(etiqueta){
   const R=CON.res;if(!R||!R.asientos.length){aviso("No hay asientos para descargar");return}
   if(R.errores.length){aviso(`Corrige primero ${R.errores.length} error(es): ${R.errores[0]}`);return}
   const P=plantillaConcar(R.ruc);
@@ -3492,7 +3395,7 @@ function excelConcar(){
     aoa=[["Campo",...CONCAR_COLS.map(c=>c[1])],["Restricciones",...CONCAR_COLS.map(c=>c[2])],["Tamaño / Formato",...CONCAR_COLS.map(c=>c[3])]];
     cols=CONCAR_COLS.map((c,i)=>({c:i+1,campo:c[0]}));
   }
-  const fechaCampos=new Set(["fecha","ftc","fdoc","fven","fref","fop"]),numCampos=new Set(["tc","imp","usd","pen","bref","igvp","tasa","bdusd","bdpen","tcf","igvsc"]);
+  const fechaCampos=new Set(["fecha","ftc","fdoc","fven","fref","fop"]),numCampos=new Set(["tc","imp","usd","pen","bref","igvp","tasa","bdusd","bdpen","tcf","igvsc","tasaigv"]);
   const inicio=aoa.length;
   for(const a of R.asientos)for(const l of a.lineas){
     const fila=[];for(const {c,campo} of cols){let v=l[campo];if(v==null||v==="")continue;
@@ -3507,97 +3410,15 @@ function excelConcar(){
   const wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,ws,(P&&P.hoja)||"Hoja1");
   const e=DB.empresas.find(x=>x.ruc===R.ruc);
   const out=XLSX.write(wb,{type:"array",bookType:"xlsx"});
-  descargar(new Blob([out],{type:"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"}),`CONCAR_${CON.tab.toUpperCase()}_${nombreArchivo(e?e.nombre:R.ruc)}_${R.periodo}.xlsx`);
+  descargar(new Blob([out],{type:"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"}),`CONCAR_${etiqueta||CON.tab.toUpperCase()}_${nombreArchivo(e?e.nombre:R.ruc)}_${R.periodo}.xlsx`);
 }
 /* ---- Pantalla ---- */
-const CON_TABS={ventas:"Ventas",compras:"Compras",planilla:"Planilla",bancos:"Bancos (conciliación)",cuentas:"Cuentas de la empresa",plantilla:"Plantilla de CONCAR"};
-function renderConcar(){
-  if(!DB.user||!q("#sec-concar"))return;
-  qa("#concarTabs button").forEach(b=>b.setAttribute("aria-selected",String(b.dataset.ctab===CON.tab)));
-  q("#concarV7").hidden=DB.v7;
-  const vistaCfg=CON.tab==="cuentas",vistaPla=CON.tab==="plantilla";
-  q("#concarVistaAsientos").hidden=vistaCfg||vistaPla;q("#concarVistaCuentas").hidden=!vistaCfg;q("#concarVistaPlantilla").hidden=!vistaPla;
-  const {ruc,periodo}=concarEmpresa();const e=DB.empresas.find(x=>x.ruc===ruc);
-  q("#concarTitulo").innerHTML=e?`${marca(e)} ${escH(e.nombre)}`:"Asientos para CONCAR";
-  q("#concarSub").textContent=e?`RUC ${ruc} · ${perLabel(periodo)} · ${CON_TABS[CON.tab]}`:"Genera el Excel para importar los asientos en CONCAR (Carga de comprobantes desde Excel)";
-  if(vistaCfg){renderCuentasCfg(ruc);return}
-  if(vistaPla){renderPlantillaCfg(ruc);return}
-  /* origen de los datos */
-  const org=q("#concarOrigen");
-  const t=CON.tab;
-  q("#concarBancoCarga").hidden=t!=="bancos";
-  if(t==="ventas")org.innerHTML=VAL.libros.ventas.length?`<b>${VAL.libros.ventas.length}</b> venta(s) de <b>${escH(e?e.nombre:VAL.ruc)}</b> · ${perLabel(VAL.periodo)} · desde «Validación de Ventas».`:`Carga la liquidación o el Registro de Ventas en <button class="linkbtn" data-go="sunat">Validación de Ventas</button>.`;
-  else if(t==="compras")org.innerHTML=RC.excel?`<b>${RC.excel.filas.length}</b> compra(s) de <b>${escH(e?e.nombre:rcEmpresaRuc())}</b> · ${perLabel(rcPeriodo())} · desde «Validación de Compras».`:`Carga el Registro de Compras en <button class="linkbtn" data-go="compras">Validación de Compras</button>.`;
-  else if(t==="planilla"){const a=ENGINE&&ENGINE.asientoPlanilla?ENGINE.asientoPlanilla():null;org.innerHTML=a?`Planilla de <b>${escH(e?e.nombre:a.ruc)}</b> · ${perLabel(a.periodo)} · ${a.trabajadores.length} trabajador(es) · desde «Exportar PLAME».`:`Carga la liquidación en <button class="linkbtn" data-go="exportar">Exportar PLAME</button>.`}
-  else org.innerHTML=CON.bancos?`Extracto <b>${escH(CON.bancos.archivo)}</b> · ${CON.bancos.movs.length} movimiento(s). Se emparejan con las ventas y compras cargadas${CON.pendientes.length?` y ${CON.pendientes.length} comprobante(s) pendientes`:""}.`:"Sube el extracto del banco (Excel o CSV) de la empresa de la barra de arriba.";
-  const R=generarConcar();
-  const lineas=R.asientos.reduce((s,a)=>s+a.lineas.length,0),debe=r2c(R.asientos.reduce((s,a)=>s+a.debe,0)),haber=r2c(R.asientos.reduce((s,a)=>s+a.haber,0));
-  const kpi=(t,v,s,cl)=>`<div><div class="eyebrow">${t}</div><div class="v"${cl?` style="color:var(--${cl})"`:""}>${v}</div><div class="s">${s}</div></div>`;
-  q("#concarKpis").innerHTML=kpi("Asientos",R.asientos.length,`${lineas} línea(s)`)+kpi("Debe",money(debe),"en la moneda de cada comprobante")+kpi("Haber",money(haber),R.asientos.every(a=>a.cuadra)?"todos cuadran":"hay asientos que no cuadran",R.asientos.every(a=>a.cuadra)?"ok":"bad")
-    +kpi("Errores",R.errores.length,R.errores.length?"corrígelos antes de descargar":"listo para CONCAR",R.errores.length?"bad":"ok")+kpi("Cuentas sugeridas",R.usadas.length,R.usadas.length?"no configuradas: revísalas":"todas configuradas",R.usadas.length?"warn":"");
-  const al=[];
-  if(R.errores.length)al.push(`<article class="alerta alerta-bad"><div class="alerta-head"><span class="chip bad">${R.errores.length}</span><b>Errores: no se puede descargar</b></div><p>${R.errores.slice(0,8).map(escH).join("<br>")}${R.errores.length>8?"<br>…":""}</p></article>`);
-  if(R.usadas.length)al.push(`<article class="alerta alerta-warn"><div class="alerta-head"><span class="chip warn">${R.usadas.length}</span><b>Cuentas sugeridas (no configuradas)</b><button type="button" class="linkbtn" data-ctab="cuentas">Configurar</button></div><p>Se usan cuentas del PCGE como sugerencia: ${R.usadas.map(k=>`<span class="mono">${escH(k.split("|")[1])}</span>`).join(", ")}. Revísalas en «Cuentas de la empresa» para que coincidan con tu plan de cuentas.</p></article>`);
-  if(R.avisos.length)al.push(`<article class="alerta alerta-info"><div class="alerta-head"><span class="chip info">${R.avisos.length}</span><b>Para revisar</b></div><p>${R.avisos.slice(0,8).map(escH).join("<br>")}${R.avisos.length>8?"<br>…":""}</p></article>`);
-  const box=q("#concarAlertas");box.hidden=!al.length;box.innerHTML=al.length?`<div class="alertas-lista">${al.join("")}</div>`:"";
-  q("#concarDescargar").disabled=!R.asientos.length||!!R.errores.length;
-  q("#concarPlantillaNota").textContent=plantillaConcar(R.ruc)?"Con la plantilla de CONCAR que subiste.":"Con el formato estándar de CONCAR (columnas desde la B, asientos desde la fila 4). Si tu CONCAR usa otro, sube tu plantilla.";
-  /* tabla */
-  const tb=q("#concarTabla");let filas=[];let k=0;
-  for(const a of R.asientos){
-    for(const [i,l] of a.lineas.entries()){
-      if(k++>=400)break;
-      const edit=CON.tab==="compras"&&i===0&&a.gasto;
-      filas.push(`<tr class="${i===0?"c-ini":""}${a.cuadra?"":" c-mal"}"><td class="mono">${i===0?escH(l.sub+"-"+l.num):""}</td><td class="mono">${escH(l.fecha)}</td><td class="mono">${edit?`<input class="c-cta" data-cgasto="${escH(a.clave)}" data-ruc="${escH(a.ruc||"")}" value="${escH(l.cuenta)}" list="concarCtas" size="8" title="${escH(a.gasto.origen)}">`:escH(l.cuenta)}</td><td class="mono">${escH(l.anexo)}</td><td>${l.dh}</td><td class="num mono">${money(l.imp)}${l.moneda==="US"?' <span class="note">US$</span>':""}</td><td class="mono">${escH(l.tdoc)} ${escH(l.ndoc)}</td><td class="wrap">${i===0?escH(l.glosa):`<span class="note">${escH(l.glosad||"")}</span>`}</td></tr>`);
-    }
-  }
-  tb.innerHTML=filas.length?filas.join(""):`<tr class="empty-row"><td colspan="8">${t==="bancos"&&!CON.bancos?"Sube el extracto del banco.":"No hay asientos para esta empresa y periodo."}</td></tr>`;
-  q("#concarConteo").textContent=k>400?`Mostrando 400 de ${lineas} líneas (el Excel las incluye todas).`:"";
-  q("#concarCtas").innerHTML=[...new Set(Object.values(CTA_DEF).flatMap(v=>String(v).split(">")).concat(Object.values(CTA.porRuc[ruc]||{}).map(x=>x.cuenta)).filter(v=>/^\d{2,}$/.test(v)))].sort().map(v=>`<option value="${v}">`).join("");
-  /* bancos: movimientos sin contrapartida */
-  const mb=q("#concarMovs");mb.hidden=t!=="bancos"||!CON.movs||!CON.movs.length;
-  if(!mb.hidden){
-    const pend=CON.movs.filter(m=>m.tipo==="sin"||m.tipo==="varios"||m.tipo==="manual");
-    q("#concarMovsTabla").innerHTML=CON.movs.map(m=>{const ok=m.tipo==="doc"||m.tipo==="regla"||m.tipo==="manual";
-      const docs=m.candidatos&&m.candidatos.length&&m.tipo!=="doc"?`<select data-cmdoc="${m.id}"><option value="">Elegir comprobante…</option>${m.candidatos.map(i=>{const d=m.docs[i];return `<option value="${i}">${escH(d.serie)}-${escH(d.numero)} · ${escH((d.nombre||"").slice(0,28))} · ${money(d.total)}</option>`}).join("")}</select>`:"";
-      return `<tr class="${ok?"":"c-pend"}"><td class="mono">${escH(m.fecha)}</td><td class="wrap">${escH(m.desc)}<div class="note mono">${escH(m.op)}</div></td><td class="num mono">${m.monto<0?money(-m.monto):""}</td><td class="num mono">${m.monto>0?money(m.monto):""}</td>
-        <td>${ok?`<span class="chip ${m.tipo==="doc"?"ok":"info"}">${escH(m.nota)}</span>`:`<span class="chip warn">${escH(m.nota)}</span>`}${docs}</td>
-        <td><input class="c-cta" data-cmcta="${m.id}" value="${escH(m.tipo==="manual"||m.tipo==="regla"?m.cuenta:"")}" placeholder="cuenta" list="concarCtas" size="7"> <input class="c-cta" data-cmanx="${m.id}" value="${escH((CON.manual["B|"+m.id]||{}).anexo||"")}" placeholder="anexo" size="9"></td></tr>`}).join("");
-    q("#concarMovsNota").textContent=`${CON.movs.filter(m=>m.tipo==="doc").length} emparejado(s) con un comprobante, ${CON.movs.filter(m=>m.tipo==="regla").length} por palabra clave, ${pend.filter(m=>m.tipo!=="manual").length} pendiente(s).`;
-  }
-}
+const CON_TABS={ventas:"Ventas",compras:"Compras",planilla:"Planilla",bancos:"Bancos (conciliación)",plan:"Plan de cuentas",reglas:"Reglas por descripción",cc:"Centros de costo",cuentas:"Cuentas de la empresa",plantilla:"Plantilla de CONCAR"};
 const CFG_GENERAL=[["sub_ventas","Subdiario de ventas"],["sub_compras","Subdiario de compras"],["sub_planilla","Subdiario de planilla"],["sub_bancos","Subdiario de bancos"],["centro_costo","Centro de costo (opcional)"]];
 const CFG_TDOC=[["01","Factura"],["03","Boleta"],["07","Nota de crédito"],["08","Nota de débito"],["02","Recibo por honorarios"],["12","Ticket"],["14","Servicios públicos"],["50","DUA"]];
 const CFG_VENTAS=[["cliente","Clientes (por cobrar)"],["igv","IGV"],["ingreso","Ingresos (ventas)"]];
 const CFG_COMPRAS=[["proveedor","Proveedores (por pagar)"],["honorarios","Honorarios por pagar (recibos 02)"],["igv","IGV (crédito fiscal)"],["gasto","Gasto por defecto"]];
 const CFG_BANCOS=[["banco","Cuenta del banco"],["anexo_banco","Anexo del banco (opcional)"]];
-function renderCuentasCfg(ruc){
-  const box=q("#concarCuentas");const e=DB.empresas.find(x=>x.ruc===ruc);
-  if(!/^\d{11}$/.test(ruc)){box.innerHTML=`<p class="note">Elige la empresa en la barra de arriba.</p>`;return}
-  const campo=(g,k,t)=>{const v=ctaConf(ruc,g,k),d=CTA_DEF[ctaKey(g,k)]||"";return `<label class="f">${escH(t)}<input data-cfg="${g}|${k}" value="${escH(v)}" placeholder="${escH(d)}" list="concarCtas" size="9"></label>`};
-  const a=ENGINE&&ENGINE.asientoPlanilla?ENGINE.asientoPlanilla():null;
-  const codigos=[...new Set([...(a&&a.ruc===ruc?a.trabajadores.flatMap(w=>w.lineas.map(l=>l.code)):[]),"0121","0201","0406","0605","0607","0608","0804"])].sort();
-  const reglasProv=reglas(ruc,"compras","prov:"),reglasTipo=reglas(ruc,"compras","tipo:"),palabras=reglas(ruc,"bancos","palabra:");
-  const nomProv=r=>{const f=RC.excel&&RC.excel.filas.find(x=>String(x.doc).replace(/\D/g,"")===r);return f?f.nombre:""};
-  box.innerHTML=`<p class="note">Empresa: <b>${escH(e?e.nombre:ruc)}</b>. Los recuadros vacíos usan la cuenta sugerida (en gris). ${DB.v7?"":"<b>Para guardar ejecuta supabase_actualizacion_v7.sql.</b>"}</p>
-  <div class="cfg-grid">
-   <section><h3>General</h3><div class="row">${CFG_GENERAL.map(([k,t])=>campo("general",k,t)).join("")}</div>
-     <h4>Tipo de documento de CONCAR (tabla 06)</h4><div class="row">${CFG_TDOC.map(([k,t])=>campo("general","tdoc:"+k,`${k} ${t}`)).join("")}</div></section>
-   <section><h3>Ventas</h3><div class="row">${CFG_VENTAS.map(([k,t])=>campo("ventas",k,t)).join("")}</div></section>
-   <section><h3>Compras</h3><div class="row">${CFG_COMPRAS.map(([k,t])=>campo("compras",k,t)).join("")}</div>
-     <h4>Cuenta de gasto por proveedor</h4><p class="note">También se guarda sola cuando cambias la cuenta de una compra en la pestaña «Compras».</p>
-     <div class="scroll"><table class="cfg-tbl"><thead><tr><th>RUC</th><th>Proveedor</th><th>Cuenta</th><th></th></tr></thead><tbody>${reglasProv.map(r=>`<tr><td class="mono">${escH(r.clave.slice(5))}</td><td>${escH(nomProv(r.clave.slice(5)))}</td><td><input data-cfg="compras|${escH(r.clave)}" value="${escH(r.cuenta)}" size="8" list="concarCtas"></td><td><button type="button" class="linkbtn bad" data-cfgdel="compras|${escH(r.clave)}">Quitar</button></td></tr>`).join("")||`<tr class="empty-row"><td colspan="4">Sin reglas todavía.</td></tr>`}</tbody></table></div>
-     <div class="row"><label class="f">RUC<input id="cfgNuevoRuc" maxlength="11" size="12" inputmode="numeric"></label><label class="f">Cuenta<input id="cfgNuevoCta" size="8" list="concarCtas"></label><button type="button" class="btn ghost sm" id="cfgNuevoProv" style="align-self:flex-end">Agregar</button></div>
-     <h4>Cuenta de gasto por tipo de comprobante</h4><div class="row">${["12","14","50","91"].map(t=>campo("compras","tipo:"+t,`${t} ${TIPO_CP[t]||""}`)).join("")}</div>${reglasTipo.filter(r=>!["tipo:12","tipo:14","tipo:50","tipo:91"].includes(r.clave)).map(r=>campo("compras",r.clave,r.clave)).join("")}</section>
-   <section><h3>Planilla</h3><p class="note">Cuenta del debe para ingresos (01–05, 09), del haber para descuentos (06–07). Aportes del empleador (08): «debe&gt;haber», por ejemplo 6271&gt;40311.</p>
-     <div class="row">${campo("planilla","neto","Neto por pagar")}<label class="check" style="align-self:flex-end"><input type="checkbox" id="cfgPorTrab"${CON.porTrab?" checked":""}><span>Neto por trabajador (anexo = DNI)</span></label></div>
-     <div class="row">${codigos.map(c=>campo("planilla",c,`${c}${PLAME_NOMBRE(c)}`)).join("")}${["06","07","08"].map(g=>campo("planilla",g,`Otros ${g}xx`)).join("")}${campo("planilla","ingreso","Otros ingresos")}</div></section>
-   <section><h3>Bancos</h3><div class="row">${CFG_BANCOS.map(([k,t])=>campo("bancos",k,t)).join("")}</div>
-     <h4>Palabras clave del extracto → cuenta</h4><div class="row">${[...new Set([...Object.keys(CTA_DEF).filter(k=>k.startsWith("bancos|palabra:")).map(k=>k.slice(7)),...palabras.map(r=>r.clave)])].map(k=>campo("bancos",k,k.slice(8))).join("")}</div>
-     <div class="row"><label class="f">Palabra<input id="cfgNuevaPal" size="12"></label><label class="f">Cuenta<input id="cfgNuevaPalCta" size="8" list="concarCtas"></label><button type="button" class="btn ghost sm" id="cfgNuevaPalBtn" style="align-self:flex-end">Agregar</button></div></section>
-  </div>
-  <div class="row" style="justify-content:flex-end"><button type="button" class="btn" id="cfgGuardar"${DB.v7?"":" disabled"}>Guardar cuentas</button></div>`;
-}
 const PLAME_NOMBRE=c=>{try{const t=ENGINE&&ENGINE.catalogoBase?ENGINE.catalogoBase().concepto:[];const x=t.find(z=>z[0]===c);return x?" "+String(x[1]).replace(/^\d{4}\s*/,"").slice(0,24).toLowerCase():""}catch(e){return ""}};
 function renderPlantillaCfg(ruc){
   const P=plantillaConcar(ruc);const box=q("#concarPlantillaInfo");
@@ -3616,13 +3437,6 @@ async function subirPlantillaConcar(file){
     if(!ok)CTA.plantilla[ruc]={valor:JSON.stringify(P)};
     aviso(`Plantilla reconocida: ${P.cols.filter(x=>x.campo).length} columnas${ok?" (guardada para esta empresa)":" (solo en esta pestaña)"}`);renderConcar();
   }catch(err){aviso(err.message)}
-}
-async function guardarCuentasForm(){
-  const {ruc}=concarEmpresa();const lista=[];
-  qa("#concarCuentas [data-cfg]").forEach(i=>{const [g,...k]=i.dataset.cfg.split("|");lista.push({grupo:g,clave:k.join("|"),cuenta:i.value.trim()})});
-  const malas=lista.filter(x=>x.cuenta&&!/^(\d{1,12}|\d{2,12}>\d{2,12}|[A-Z0-9]{1,6})$/i.test(x.cuenta));
-  if(malas.length){aviso(`Revisa: «${malas[0].cuenta}» no es una cuenta válida`);return}
-  if(await guardarCuentas(ruc,lista)){aviso("Cuentas guardadas");renderConcar()}
 }
 async function leerPendientes(files){
   const out=[];
@@ -3645,24 +3459,21 @@ function enlazarV9(){
   const sec=q("#sec-concar");
   sec.addEventListener("click",e=>{
     const t=e.target.closest("[data-ctab]");if(t){CON.tab=t.dataset.ctab;renderConcar();return}
-    if(e.target.closest("#concarDescargar")){excelConcar();return}
+    if(e.target.closest("#concarDescargar")){excelConcarV92();return}
     if(e.target.closest("#cfgGuardar")){guardarCuentasForm();return}
     const d=e.target.closest("[data-cfgdel]");if(d){const [g,...k]=d.dataset.cfgdel.split("|");const {ruc}=concarEmpresa();guardarCuentas(ruc,[{grupo:g,clave:k.join("|"),cuenta:""}]).then(ok=>{if(ok)renderConcar()});return}
-    if(e.target.closest("#cfgNuevoProv")){const r=q("#cfgNuevoRuc").value.replace(/\D/g,""),c=q("#cfgNuevoCta").value.trim();if(!/^\d{8,11}$/.test(r)||!/^\d{2,12}$/.test(c)){aviso("Escribe el RUC y la cuenta");return}const {ruc}=concarEmpresa();guardarCuentas(ruc,[{grupo:"compras",clave:"prov:"+r,cuenta:c}]).then(ok=>{if(ok){aviso("Regla agregada");renderConcar()}});return}
+    if(e.target.closest("#cfgNuevoProv")){const r=q("#cfgNuevoRuc").value.replace(/\D/g,""),c=q("#cfgNuevoCta").value.trim();if(!/^\d{8,11}$/.test(r)||!/^\d{2,12}$/.test(c)){aviso("Escribe el RUC y la cuenta");return}const {ruc}=concarEmpresa();guardarCuentas(ruc,[(q("#cfgNuevoLibro")&&q("#cfgNuevoLibro").value==="ventas")?{grupo:"ventas",clave:"cli:"+r,cuenta:c}:{grupo:"compras",clave:"prov:"+r,cuenta:c}]).then(ok=>{if(ok){aviso("Regla agregada");renderConcar()}});return}
     if(e.target.closest("#cfgNuevaPalBtn")){const w=nrm(q("#cfgNuevaPal").value),c=q("#cfgNuevaPalCta").value.trim();if(!w||!/^\d{2,12}$/.test(c)){aviso("Escribe la palabra y la cuenta");return}const {ruc}=concarEmpresa();guardarCuentas(ruc,[{grupo:"bancos",clave:"palabra:"+w.slice(0,40),cuenta:c}]).then(ok=>{if(ok){aviso("Palabra agregada");renderConcar()}});return}
     if(e.target.closest("#concarPlantillaQuitar")){const {ruc}=concarEmpresa();delete CTA.plantilla[ruc];guardarCuentas(ruc,[{grupo:"general",clave:"plantilla",valor:""}]).then(()=>renderConcar());return}
   });
   sec.addEventListener("change",e=>{
     const g=e.target.closest("[data-cgasto]");
-    if(g){const v=g.value.trim();if(v&&!/^\d{2,12}$/.test(v)){aviso("Cuenta no válida");return}const clave=g.dataset.cgasto;const r=g.dataset.ruc;
-      const {ruc}=concarEmpresa();
-      if(/^\d{8,11}$/.test(r)&&v){guardarCuentas(ruc,[{grupo:"compras",clave:"prov:"+r,cuenta:v}]).then(ok=>{if(ok){aviso(`Cuenta ${v} guardada para el proveedor ${r}`);renderConcar()}})}
-      else{CON.manual[clave]=v;renderConcar()}return}
+    if(g){cambiarCuentaAsiento(g);return}
     const mc=e.target.closest("[data-cmcta]");if(mc){const id=mc.dataset.cmcta;const m=(CON.manual["B|"+id]=CON.manual["B|"+id]||{});m.cuenta=mc.value.trim();delete m.doc;renderConcar();return}
     const ma=e.target.closest("[data-cmanx]");if(ma){const id=ma.dataset.cmanx;const m=(CON.manual["B|"+id]=CON.manual["B|"+id]||{});m.anexo=ma.value.trim();renderConcar();return}
     const md=e.target.closest("[data-cmdoc]");if(md){const id=md.dataset.cmdoc;CON.manual["B|"+id]=md.value===""?{}:{doc:+md.value};renderConcar();return}
     if(e.target.id==="cfgPorTrab"){CON.porTrab=e.target.checked;return}
-    if(e.target.id==="concarNum"){CON.num=Math.max(1,Math.min(9999,+e.target.value||1));renderConcar();return}
+    if(e.target.id==="concarNum"){const v=Math.max(1,Math.min(9999,+e.target.value||1));if(CON.tab==="planilla"&&CON.plSub==="bbss")CON.numBbss=v;else CON.num=v;renderConcar();return}
   });
   q("#concarBanco").addEventListener("change",async e=>{const f=e.target.files[0];e.target.value="";if(!f)return;
     try{const wb=XLSX.read(new Uint8Array(await f.arrayBuffer()),{type:"array",cellDates:true});CON.bancos=leerExtracto(wb,f.name);CON.manual={};aviso(`Extracto: ${CON.bancos.movs.length} movimiento(s)`)}catch(err){aviso(err.message)}renderConcar()});
@@ -3682,6 +3493,1354 @@ async function cargarV9(){
     if(error)throw error;DB.v7=true;
   }catch(err){if(esFaltaTabla(err)){DB.v7=false;return}throw err}
   await Promise.all([cargarCorreo(),cargarCuentas(),cargarLogos()]);
+}
+
+/* =====================================================================
+   9c. Versión 9.1: reconsulta de lo corregido, pistas del error, formato de
+       ventas, conteo por archivo y mantenimiento (pausa, espacio, limpieza)
+   ===================================================================== */
+
+/* ---------- 1. Respuestas de SUNAT guardadas: solo valen con la misma fecha e importe ----------
+   SUNAT busca el comprobante con RUC, tipo, serie, número, fecha e importe. La respuesta se guarda
+   por RUC + tipo + serie + número; si después se corrige la fecha o el importe, hay que volver a consultar. */
+const r2=v=>Math.round((+v||0)*100)/100;
+function cpeVigente(g,f){
+  if(!g||!f)return g||null;
+  if(g.fecha&&f.fecha&&g.fecha!==f.fecha)return null;
+  if(g.monto!=null&&g.monto!==""&&f.total!=null&&Math.abs(r2(Math.abs(+g.monto))-r2(Math.abs(+f.total)))>0.005)return null;
+  return g;
+}
+/* si el mismo comprobante está dos veces en el archivo con distinta fecha o importe, vale la respuesta del que coincide (el otro se marca como repetido) */
+function cpeVigenteEn(g0,f,lista,apiDe){const g=cpeVigente(g0,apiDe(f));if(g||!g0)return g;const c=paraSunat(apiDe(f)).clave;return (lista||[]).some(x=>x!==f&&paraSunat(apiDe(x)).clave===c&&cpeVigente(g0,apiDe(x)))?g0:null}
+const cpeNoExiste=g=>!!g&&g.resultado==="observado"&&String(g.estadoCp)==="0";
+/* «no existe» sin causa encontrada: se vuelve a consultar en cada validación (si ya se sabe la causa, primero hay que corregir el registro) */
+const cpeReintentar=g=>cpeNoExiste(g)&&!g.pista;
+/* la pista encontrada se guarda dentro de «observaciones» con una marca, sin cambiar la tabla */
+const PISTA_PFX="PISTA: ",PISTA_OK="PISTA_BUSCADA";
+function obsLeer(arr){const o={observaciones:[],pista:"",pistaBuscada:false};for(const s of arr||[]){const t=String(s);if(t.startsWith(PISTA_PFX))o.pista=t.slice(PISTA_PFX.length);else if(t===PISTA_OK)o.pistaBuscada=true;else o.observaciones.push(t)}return o}
+function obsGuardar(v){return [...(v.observaciones||[]),...(v.pista?[PISTA_PFX+v.pista]:[]),...(v.pistaBuscada?[PISTA_OK]:[])]}
+function cpeDeFila(x){const o=obsLeer(x.observaciones);return {resultado:x.resultado,detalle:x.detalle,estadoCp:x.estado_cp,estadoRuc:x.estado_ruc,condDomiRuc:x.cond_domicilio,
+  observaciones:o.observaciones,pista:o.pista,pistaBuscada:o.pistaBuscada,validadoEn:x.validado_en,fecha:x.fecha_emision||"",monto:x.monto==null?null:+x.monto}}
+/* resultado nuevo de SUNAT → entrada en memoria; conserva la pista si la consulta es la misma */
+function cpeNuevo(x,f,consultadoEn){
+  const c=clasificar(x),prev=DB.validaciones.get(x.id);
+  const v={...c,estadoCp:x.estadoCp??null,estadoRuc:x.estadoRuc??null,condDomiRuc:x.condDomiRuc??null,observaciones:x.observaciones||[],validadoEn:consultadoEn||new Date().toISOString(),
+    fecha:f.fecha||"",monto:r2(Math.abs(+f.total||0)),pista:"",pistaBuscada:false};
+  if(cpeNoExiste(v)&&cpeNoExiste(prev)&&prev.pistaBuscada&&cpeVigente(prev,f)){v.pista=prev.pista||"";v.pistaBuscada=true}
+  return v;
+}
+
+/* ---------- 2. Pistas: si SUNAT dice «no existe», se prueba cambiando un dato a la vez ----------
+   Otro tipo de comprobante (por ejemplo, un recibo por honorarios E001 registrado como factura),
+   el día y el mes invertidos, el importe en otra moneda o el total con IGV. */
+const PISTA_MAX=60;
+function tiposPosibles(serie){
+  const s=rcSerie(serie);
+  if(/^EB/.test(s))return ["03","07","08"];
+  if(/^F/.test(s))return ["01","07","08"];
+  if(/^B/.test(s))return ["03","07","08"];
+  if(/^E\d{3}$/.test(s))return ["01","02","07","08"];
+  return ["01","03","07","08","02"];
+}
+function variantesPista(a){
+  const out=[],tipo=rcTipo(a.tipo)==="R1"?"02":rcTipo(a.tipo);
+  for(const t of tiposPosibles(a.serie))if(t!==tipo)out.push({a:{...a,tipo:t},msg:`Existe en SUNAT como ${TIPO_CP[t]} (tipo ${t}) y no como ${TIPO_CP[tipo]||"tipo "+tipo}: corrige el tipo de comprobante en el registro`});
+  const m=String(a.fecha||"").match(/^(\d{2})\/(\d{2})\/(\d{4})$/);
+  if(m&&m[1]!==m[2]&&+m[1]<=12){const fx=`${m[2]}/${m[1]}/${m[3]}`;out.push({a:{...a,fecha:fx},msg:`Existe con fecha ${fx}: el día y el mes están invertidos en el registro (${a.fecha})`})}
+  const tot=Math.abs(+a.total||0);
+  if(+a.tc>1.2)out.push({a:{...a,tc:0},msg:`Existe con importe S/ ${money(tot)}: el comprobante está en soles; quita la moneda extranjera y el tipo de cambio del registro`});
+  else{const t=typeof tcSunat==="function"?tcSunat(rcFechaISO(a.fecha)):null;if(t&&+t.venta>1.2)out.push({a:{...a,tc:+t.venta},msg:`Existe con importe US$ ${money(tot/t.venta)}: el comprobante está en dólares; regístralo en moneda extranjera con el tipo de cambio ${t.venta}`})}
+  if(!(+a.igv>0)&&["01","03","07","08"].includes(tipo)&&tot>0)out.push({a:{...a,total:r2(tot*1.18)},msg:`Existe con importe total ${money(tot*1.18)} (con IGV): en el registro figura el valor sin IGV`});
+  return out.filter(v=>!paraSunat(v.a).motivo);
+}
+async function buscarPistas(items,progreso){
+  const lista=items.slice(0,PISTA_MAX),reqs=[];
+  for(const it of lista)variantesPista(it.a).forEach((v,i)=>{const id=`${it.clave}#${i}`;reqs.push({id,clave:it.clave,msg:v.msg,req:{...paraSunat(v.a).req,id}})});
+  const hallado={};let hechos=0;
+  for(let i=0;i<reqs.length;i+=LOTE_SUNAT){
+    const lote=reqs.slice(i,i+LOTE_SUNAT);
+    const r=await llamarSunat({comprobantes:lote.map(x=>x.req)});
+    for(const x of r.resultados||[]){if(!x.ok||!["1","3"].includes(String(x.estadoCp)))continue;const z=lote.find(y=>y.id===x.id);if(z&&!hallado[z.clave])hallado[z.clave]=z.msg}
+    hechos+=lote.length;if(progreso)progreso(hechos,reqs.length);
+  }
+  return {hallado,buscados:lista.map(it=>it.clave)};
+}
+/* después de consultar: busca la causa de los «no existe» nuevos y la guarda */
+async function pistasDe(lista,{emp,per,guardar,progreso}){
+  const nx=lista.filter(a=>{const g=DB.validaciones.get(paraSunat(a).clave);return cpeNoExiste(g)&&!g.pistaBuscada});
+  if(!nx.length)return 0;
+  try{
+    const {hallado,buscados}=await buscarPistas(nx.map(a=>({a,clave:paraSunat(a).clave})),progreso);
+    const filas=[];
+    for(const c of buscados){const g=DB.validaciones.get(c),a=nx.find(z=>paraSunat(z).clave===c);if(!g||!a)continue;g.pista=hallado[c]||"";g.pistaBuscada=true;filas.push(filaGuardar(a,g,emp,per))}
+    if(guardar)await guardarResultados(filas);
+    return Object.keys(hallado).length;
+  }catch(err){return 0}
+}
+/* datos que se enviaron a SUNAT (para compararlos con el PDF o XML) */
+function enviadoSunatHtml(a){
+  const p=paraSunat(a);if(p.motivo)return `<p class="note">No se consulta en SUNAT: ${escH(p.motivo)}.</p>`;
+  const x=p.req;
+  return `<div class="fmt-box enviado"><div class="eyebrow">Datos que se consultaron en SUNAT</div><table class="kv-tbl"><tbody>
+    <tr><th>RUC del emisor</th><td class="mono">${escH(x.numRuc)}</td></tr><tr><th>Tipo</th><td class="mono">${escH(x.codComp)} · ${escH(TIPO_CP[x.codComp]||"")}</td></tr>
+    <tr><th>Serie y número</th><td class="mono">${escH(x.numeroSerie)}-${escH(x.numero)}</td></tr><tr><th>Fecha de emisión</th><td class="mono">${escH(x.fechaEmision)}</td></tr>
+    <tr><th>Importe total</th><td class="mono">${x.monto?escH(x.monto)+(p.convertido?` <span class="note">(importe ÷ T.C. ${escH(a.tc)} del registro)</span>`:""):'<span class="note">no se envía (comprobante físico)</span>'}</td></tr>
+  </tbody></table><p class="note" style="margin:4px 0 0">Compáralos con el PDF o XML: si uno solo de estos datos es distinto, SUNAT responde «no existe».</p></div>`;
+}
+function pistaHtml(g){
+  if(!g)return "";
+  if(g.pista)return `<div class="alerta alerta-bad pista"><div class="alerta-head"><b>Se encontró la causa</b></div><p>${escH(g.pista)}.</p><p class="note">Se volvió a consultar cambiando un dato a la vez y SUNAT sí lo encontró así.</p></div>`;
+  if(cpeNoExiste(g)&&g.pistaBuscada)return `<p class="note"><b>Se probó</b> con otros tipos de comprobante, el día y el mes invertidos, otra moneda y el total con IGV, y SUNAT tampoco lo encuentra: revisa la serie, el número y el RUC del emisor contra el PDF o XML, o pide al emisor que lo informe a SUNAT.</p>`;
+  return "";
+}
+
+/* ---------- 3. Formato del registro de ventas: serie, número y documento del cliente ---------- */
+const DOC_ANONIMO=d=>!d||/^[-0]+$/.test(d)||/^9{8,11}$/.test(d)||/^(SIN|VARIOS|CLIENTES?)/.test(d);
+function formatoVentas(){
+  const L=VAL.libros.ventas,key=`${L.length}|${VAL.ruc}`;
+  if(VAL._fmtL===L&&VAL._fmtK===key&&VAL._fmt)return VAL._fmt;
+  const m=new Map(),porClave={},porSerie={},porTipo={};
+  for(const f of L){
+    const k=`${rcTipo(f.tipo)}|${rcSerie(f.serie)}|${rcNum(f.numero)}`;(porClave[k]=porClave[k]||[]).push(f);
+    const s=`${rcTipo(f.tipo)}|${rcSerie(f.serie)}`;porSerie[s]=(porSerie[s]||0)+1;porTipo[rcTipo(f.tipo)]=(porTipo[rcTipo(f.tipo)]||0)+1;
+  }
+  const seriesDe=t=>Object.entries(porSerie).filter(([s,n])=>s.startsWith(t+"|")&&n>=3).sort((a,b)=>b[1]-a[1]).map(([s])=>s.split("|")[1]);
+  for(const f of L){
+    const tipo=rcTipo(f.tipo),docC=String(f.docOrig||f.doc||"").replace(/\s+/g,"").toUpperCase(),dt=docTipoNorm(f.docTipo),anon=DOC_ANONIMO(docC);
+    const out=revisarFormato({tipo,serie:f.serie,numero:f.numeroOrig||f.numero,docTipo:f.docTipo,doc:anon?"":docC},{ventas:true});
+    const add=(k,g,nivel,msg)=>out.push({k,g,nivel,msg});
+    const deFactura=tipo==="01"||(/^(07|08)$/.test(tipo)&&/^F/.test(rcSerie(f.serie)));
+    const td=dt||(/^\d{11}$/.test(docC)?"6":/^\d{8}$/.test(docC)?"1":"");
+    if(deFactura){
+      if(anon)add("fmt_fac_ruc","doc","bad",`${tipo==="01"?"Factura":"Nota de una factura"} sin RUC del cliente: la factura se emite a un cliente con RUC`);
+      else if(td&&td!=="6"&&td!=="0")add("fmt_fac_ruc","doc","bad",`${tipo==="01"?"Factura":"Nota de una factura"} emitida con ${DOC_IDENT[td]?DOC_IDENT[td][0]:"otro documento"} (${docC}): la factura se emite a un cliente con RUC, salvo exportación a no domiciliados (tipo 0)`);
+    }
+    if(docC&&VAL.ruc&&docC===VAL.ruc)add("fmt_mismo_ruc","doc","warn",`El cliente tiene el mismo RUC de la empresa (${docC}): revisa; solo es correcto en retiros de bienes o transferencias gratuitas`);
+    if(tipo==="03"&&anon&&Math.abs(+f.total||0)>700)add("fmt_boleta700","doc","warn",`Boleta de S/ ${money(Math.abs(f.total))} sin documento del cliente: cuando supera S/ 700 se debe identificar al cliente (DNI u otro documento)`);
+    const k=`${tipo}|${rcSerie(f.serie)}|${rcNum(f.numero)}`;
+    if(porClave[k].length>1)add("fmt_dup","num","bad",`Comprobante repetido en el registro: ${rcSerie(f.serie)}-${f.numeroOrig||f.numero} está en las filas ${porClave[k].map(x=>x.fila).join(", ")}`);
+    const n=porSerie[`${tipo}|${rcSerie(f.serie)}`],tot=porTipo[tipo]||0,hab=seriesDe(tipo);
+    if(tot>=10&&n<=2&&n/tot<0.1&&hab.length&&!hab.includes(rcSerie(f.serie))&&!out.some(x=>x.k==="fmt_serie"))add("fmt_serie_rara","serie","warn",`La serie ${rcSerie(f.serie)} aparece solo en ${n} fila(s); la empresa emite ${(TIPO_PL[tipo]||["",tipoTxt(tipo)])[1]} con ${hab.slice(0,3).join(", ")}: revisa que no sea un error de digitación`);
+    m.set(f,out);
+  }
+  VAL._fmtL=L;VAL._fmtK=key;VAL._fmt=m;return m;
+}
+const fmtV=f=>formatoVentas().get(f)||[];
+/* textos de las alertas de formato según el libro (proveedor / cliente) */
+function fmtInfo(k,libro){
+  const F=FMT_INFO[k];if(!F)return {nivel:"warn",titulo:k,porque:"",accion:""};
+  if(libro!=="ventas"||k==="fmt_mismo_ruc")return F;
+  const r=s=>String(s).replace(/del proveedor/g,"del cliente").replace(/el proveedor/g,"el cliente").replace(/proveedor/g,"cliente");
+  return {...F,titulo:r(F.titulo),porque:r(F.porque),accion:r(F.accion)};
+}
+
+/* ---------- 4. Conteo por archivo: comprobantes, aceptados, rechazados, observados ---------- */
+const TIPO_PL={"01":["factura","facturas"],"03":["boleta","boletas"],"07":["nota de crédito","notas de crédito"],"08":["nota de débito","notas de débito"],"02":["recibo por honorarios","recibos por honorarios"],
+  "04":["liquidación de compra","liquidaciones de compra"],"12":["ticket","tickets"],"14":["recibo de servicio público","recibos de servicios públicos"],"50":["DUA","DUA"],"91":["comprobante de no domiciliado","comprobantes de no domiciliados"]};
+const CONTEO_IT=[["aceptado","ok","Aceptados por SUNAT","comprobante aceptado, emisor activo y habido"],["rechazado","bad","Rechazados","no existe, anulado o no autorizado"],
+  ["observado","warn","Observados","aceptados, pero el emisor está de baja o no habido"],["formato","bad","Con errores de formato","serie, número o documento mal digitados"],["pendiente","info","Pendientes o sin validar","sin consultar, con error o que SUNAT no valida"]];
+const plural=(n,s,p)=>`${n} ${n===1?s:p}`;
+function conteoTipos(pt){return Object.entries(pt||{}).sort((a,b)=>b[1]-a[1]).map(([t,n])=>{const w=TIPO_PL[t];return w?plural(n,w[0],w[1]):`${n} de tipo ${t}`}).join(" · ")}
+function conteoNuevo(){return {total:0,porTipo:{},aceptado:0,rechazado:0,observado:0,pendiente:0,formato:0}}
+function conteoSumar(c,tipo,est,fmt){c.total++;const t=rcTipo(tipo)||"—";c.porTipo[t]=(c.porTipo[t]||0)+1;c[est]++;if(fmt)c.formato++}
+/* compras: según el estado que dio SUNAT (por el TXT o por la consulta en línea) */
+function estCompras(r){
+  if(!r.estado&&!r.condicion&&!r.domicilio)return "pendiente";
+  if(["pendiente","error","no_validable","incompleto"].includes(r.resultado)&&r.fuente!=="txt")return "pendiente";
+  if(r.estado&&!RC_OK.estado.includes(r.estado))return "rechazado";
+  if((r.condicion&&!RC_OK.condicion.includes(r.condicion))||(r.domicilio&&!RC_OK.domicilio.includes(r.domicilio)))return "observado";
+  return r.estado?"aceptado":"pendiente";
+}
+function conteoCompras(res,modo){
+  const c=conteoNuevo(),base=modo==="txt"?"txt":"excel";
+  for(const r of res)if(r.origen===base)conteoSumar(c,r.tipo,estCompras(r),(r.formato||[]).length>0);
+  c.soloTxt=modo==="ambos"?res.filter(r=>r.origen==="txt").length:0;
+  return c;
+}
+/* ventas: según la consulta en línea */
+function estVentas(r){
+  if(r.resultado==="pendiente"||r.resultado==="error"||r.resultado==="no_validable")return "pendiente";
+  const cp=String(r.estadoCp??"");
+  if(cp&&!["1","3"].includes(cp))return "rechazado";
+  if((r.estadoRuc&&r.estadoRuc!=="00")||(r.condDomiRuc&&r.condDomiRuc!=="00"))return "observado";
+  return cp?"aceptado":"pendiente";
+}
+function conteoVentas(){const c=conteoNuevo();for(const f of VAL.libros.ventas)conteoSumar(c,f.tipo,estVentas(resultadoDe(f)),fmtV(f).length>0);return c}
+function htmlConteo(c,attr,sel,extra){
+  return `<div class="conteo-total"><div class="eyebrow">Comprobantes en el archivo</div><div class="v">${c.total}</div><div class="s">${escH(conteoTipos(c.porTipo))||"—"}${extra?`<br>${extra}`:""}</div></div>
+    <div class="conteo-items">${CONTEO_IT.map(([k,cl,t,s])=>`<button type="button" class="conteo-it${c[k]?" "+cl:""}${sel==="est_"+k?" activo":""}" ${attr}="est_${k}"${c[k]?"":" disabled"} aria-pressed="${sel==="est_"+k}"><span class="n">${c[k]}</span><span class="t">${t}</span><span class="s">${s}</span></button>`).join("")}</div>`;
+}
+const filasConteo=(c,tituloTotal)=>[[tituloTotal||"Comprobantes en el archivo",c.total],...Object.entries(c.porTipo).sort((a,b)=>b[1]-a[1]).map(([t,n])=>[`· ${TIPO_CP[t]||"Tipo "+t} (${t})`,n]),...CONTEO_IT.map(([k,,t])=>[t,c[k]])];
+
+/* ---------- 5. Reconsultar en SUNAT ---------- */
+async function rcReconsultarTodo(){
+  if(RC.corriendo||!RC.res||RC.res.desdeHistorial)return;
+  const n=rcPorConsultar({todos:true}).length;
+  if(!n){aviso("No hay comprobantes que se puedan consultar en SUNAT en este registro.");return}
+  if(n>20&&!await confirmar("Volver a consultar en SUNAT",`Se consultarán otra vez ${n} comprobantes en SUNAT. Puede tardar unos minutos.`,"Consultar"))return;
+  await rcConsultarSunat({todos:true});
+  rcRecalcular();RC.validado=true;renderCompras();
+  const c=RC.res.resumen.conteo;if(c)aviso(`Consulta lista: ${c.aceptado} aceptado(s), ${c.rechazado} rechazado(s), ${c.observado} observado(s).`);
+  await rcGuardarHistorial();
+}
+async function rcReconsultarFila(i){
+  const r=RC.res&&RC.res.filas[i];if(!r||RC.corriendo||RC.res.desdeHistorial)return;
+  const f=RC.excel&&RC.excel.filas.find(x=>x.fila===r.fila);if(!f)return;
+  const a=rcParaApi(f,rcEmpresaRuc());if(paraSunat(a).motivo){aviso(paraSunat(a).motivo);return}
+  const b=q("[data-rc-reconsultar]");if(b){b.disabled=true;b.textContent="Consultando…"}
+  await rcConsultarSunat({lista:[a]});
+  rcRecalcular();renderCompras();
+  const j=RC.res.filas.findIndex(x=>x.origen==="excel"&&x.fila===r.fila);if(j>=0)rcDetalle(j);
+}
+async function cpeReconsultarFila(i){
+  const it=(VAL.vista||[])[i];if(!it||VAL.corriendo)return;
+  const b=q("[data-cpe-reconsultar]");if(b){b.disabled=true;b.textContent="Consultando…"}
+  await validarComprobantes(true,[it.f]);
+  const j=(VAL.vista||[]).findIndex(x=>x.f===it.f);if(j>=0)abrirCpe(j);
+}
+
+/* ---------- 6. Mantenimiento: pausa de Supabase, espacio usado, limpieza de un año y copia ---------- */
+const MANT={sql8:false,uso:null,antiguos:null,cargando:false};
+const esPausa=err=>{const m=String((err&&(err.message||err.error_description||err.msg))||err||""),st=err&&err.status;return /Failed to fetch|NetworkError|network|fetch failed|paused|Load failed|<html/i.test(m)||st===0||st===540||st===502||st===503||st===504||st===522||st===523};
+const PAUSA_TXT="No hay conexión con la base de datos. Si tu internet funciona, lo más probable es que Supabase haya pausado el proyecto por no usarse en 7 días.";
+function mostrarPausa(){
+  const b=q("#loginPausa");if(b)b.hidden=false;
+}
+/* periodo desde el que se conserva: en diciembre de 2026 se conservan los periodos desde 202512 */
+function periodoCorte(d=new Date()){return `${d.getFullYear()-1}${p2(d.getMonth()+1)}`}
+async function traerAntiguos(tabla,cols,corte){
+  const out=[];const paso=1000;
+  for(let desde=0;;desde+=paso){const {data,error}=await sb.from(tabla).select(cols).lt("periodo",corte).order("id").range(desde,desde+paso-1);if(error)throw error;out.push(...data);if(data.length<paso)break}
+  return out;
+}
+async function cargarMantenimiento(){
+  MANT.sql8=false;
+  try{const {error}=await sb.rpc("latido");if(error)throw error;MANT.sql8=true}catch(err){MANT.sql8=false}
+  if(!DB.admin){renderMantenimiento();return}
+  if(MANT.sql8){try{const {data,error}=await sb.rpc("uso_espacio");if(error)throw error;MANT.uso=data}catch(err){MANT.uso=null}}
+  try{
+    const corte=periodoCorte();
+    const [a,b]=await Promise.all([DB.v5?traerAntiguos("validaciones_compras","id,periodo",corte):[],DB.v3?traerAntiguos("validaciones_cpe","id,periodo",corte):[]]);
+    MANT.antiguos={corte,compras:a.length,cpe:b.length};
+  }catch(err){MANT.antiguos=null}
+  renderMantenimiento();
+}
+const mb=b=>(b/1048576).toLocaleString("es-PE",{maximumFractionDigits:1});
+function diasDesdeCopia(){const t=prefs().ultimaCopia;return t?Math.floor((Date.now()-new Date(t).getTime())/864e5):null}
+function renderMantenimiento(){
+  const box=q("#mantCard");if(!box)return;
+  const ad=DB.admin;
+  q("#mantSql").hidden=MANT.sql8;
+  /* espacio */
+  const u=MANT.uso,ue=q("#mantUso");
+  if(u&&u.total){const lim=+u.limite||524288000,pct=Math.min(100,Math.round(u.total/lim*1000)/10),cl=pct>=85?"bad":pct>=70?"warn":"ok";
+    const top=Object.entries(u.tablas||{}).sort((a,b)=>b[1]-a[1]).slice(0,4).map(([t,b])=>`${escH(NOMBRE_TABLA[t]||t)}: ${mb(b)} MB`).join(" · ");
+    ue.innerHTML=`<div class="uso-barra" role="meter" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pct}" aria-label="Espacio usado de la base de datos"><span class="${cl}" style="width:${Math.max(2,pct)}%"></span></div>
+      <p class="note" style="margin:4px 0 0"><b>${mb(u.total)} MB de ${mb(lim)} MB (${pct}%)</b>${pct>=70?` · <span class="chip ${cl}">Conviene limpiar</span>`:""}</p><p class="note" style="margin:2px 0 0">Lo que más ocupa: ${top||"—"}</p>`}
+  else ue.innerHTML=`<p class="note" style="margin:0">${!ad?"Solo la administradora ve el espacio usado.":MANT.sql8?"No se pudo leer el espacio usado.":"Para ver el espacio usado ejecuta supabase_actualizacion_v8.sql."}</p>`;
+  /* limpieza */
+  const A=MANT.antiguos,le=q("#mantLimpieza"),n=A?A.compras+A.cpe:0;
+  le.innerHTML=!ad?`<p class="note" style="margin:0">Solo la administradora puede limpiar el historial.</p>`
+    :!A?`<p class="note" style="margin:0">No se pudo revisar el historial antiguo.</p>`
+    :n?`<p style="margin:0">Hay <b>${A.compras}</b> validación(es) de compras y <b>${A.cpe}</b> consulta(s) a SUNAT de periodos anteriores a <b>${perLabel(A.corte).toLowerCase()}</b> (más de un año).</p>
+      <p class="note" style="margin:2px 0 6px">Primero se descarga el reporte en Excel con todo y después se borra de la base de datos.</p>
+      <button class="btn sm" type="button" id="mantLimpiar"${MANT.sql8?"":" disabled title=\"Falta ejecutar supabase_actualizacion_v8.sql\""}>Descargar reporte y limpiar</button>`
+    :`<p class="note" style="margin:0">No hay información de más de un año. Se conservan los periodos desde ${perLabel(A.corte).toLowerCase()}.</p>`;
+  /* copia */
+  const d=diasDesdeCopia();q("#mantCopia").innerHTML=d==null?"Todavía no descargaste una copia de seguridad desde este navegador.":d===0?"Última copia descargada hoy.":`Última copia descargada hace ${d} día(s).`;
+  /* aviso en el panel */
+  const dm=q("#dashMant");if(dm){const avisos=[];
+    if(ad&&n)avisos.push(`<article class="alerta alerta-warn"><div class="alerta-head"><span class="chip warn">${n}</span><b>Información de más de un año</b><button type="button" class="linkbtn" data-go="config">Ir a Mantenimiento</button></div><p>Descarga el reporte y limpia el historial para no llenar la base de datos.</p></article>`);
+    if(ad&&u&&u.total&&u.total/(+u.limite||524288000)>=0.7)avisos.push(`<article class="alerta alerta-bad"><div class="alerta-head"><b>La base de datos va por el ${Math.round(u.total/(+u.limite||524288000)*100)}% de su espacio</b><button type="button" class="linkbtn" data-go="config">Ver espacio</button></div><p>Cuando se llena, Supabase deja de guardar datos nuevos. Limpia el historial antiguo.</p></article>`);
+    if(ad&&(d==null||d>=30))avisos.push(`<article class="alerta alerta-info"><div class="alerta-head"><b>Descarga la copia de seguridad del mes</b><button type="button" class="linkbtn" data-go="config">Descargar copia</button></div><p>${d==null?"Aún no hay una copia descargada desde este navegador.":`La última fue hace ${d} días.`} Guárdala en tu computadora o en Drive: el plan gratuito de Supabase no guarda copias automáticas.</p></article>`);
+    dm.hidden=!avisos.length;dm.innerHTML=avisos.length?`<div class="alertas-lista">${avisos.join("")}</div>`:""}
+}
+const NOMBRE_TABLA={validaciones_compras:"Historial de compras",validaciones_cpe:"Consultas a SUNAT",exportaciones:"Exportaciones PLAME",empresas:"Empresas",ajustes_periodo:"Correcciones",configuracion_empresa:"Configuración",
+  notas_periodo:"Comentarios",sugerencias:"Sugerencias",codigos_plame:"Códigos PLAME",cuentas_concar:"Cuentas CONCAR",tipo_cambio:"Tipo de cambio",flujo_mensual:"Flujo del mes",
+  sunat_codigos:"Tablas SUNAT",sunat_parametros:"Parámetros SUNAT",sunat_cronograma:"Cronograma SUNAT",administradores:"Administradoras",correo_config:"Avisos por correo"};
+/* reporte en Excel: validaciones de compras (un renglón por comprobante) y consultas a SUNAT */
+async function reporteHistorial({desde,hasta,ruc,antiguos}){
+  const filtrar=qy=>{if(antiguos)qy=qy.lt("periodo",antiguos);else{if(desde)qy=qy.gte("periodo",desde);if(hasta)qy=qy.lte("periodo",hasta)}if(ruc)qy=qy.eq("ruc_empresa",ruc);return qy};
+  const traer=async(tabla,cols)=>{const out=[];for(let d=0;;d+=500){const {data,error}=await filtrar(sb.from(tabla).select(cols)).order("id").range(d,d+499);if(error)throw error;out.push(...data);if(data.length<500)break}return out};
+  const [vc,cpe]=await Promise.all([DB.v5?traer("validaciones_compras","*"):[],DB.v3?traer("validaciones_cpe","*"):[]]);
+  const nomE=r=>{const e=DB.empresas.find(x=>x.ruc===r);return e?e.nombre:r};
+  const filasVc=[];for(const h of vc)for(const r of h.resultados||[])filasVc.push([h.ruc_empresa,nomE(h.ruc_empresa),h.periodo,fechaHora(h.creado_en),h.usuario_email||"",r.ruc||"",r.proveedor||"",r.tipo||"",r.serie||"",r.numero||"",r.fechaX||r.fechaT||"",r.totalX??r.totalT??"",r.estado||"",r.condicion||"",r.domicilio||"",(RC_RES[r.resultado]||["",r.resultado||""])[1],(r.formato||[]).map(x=>x.msg).join(" · ")]);
+  const filasCpe=cpe.map(x=>{const o=obsLeer(x.observaciones);return [x.ruc_empresa,nomE(x.ruc_empresa),x.periodo,x.libro,x.ruc_emisor,x.razon_social||"",x.cod_comp,x.serie,x.numero,x.fecha_emision,x.monto??"",CP_TXT[x.estado_cp]||x.estado_cp||"",RUC_TXT[x.estado_ruc]||x.estado_ruc||"",DOM_TXT[x.cond_domicilio]||x.cond_domicilio||"",x.resultado,[x.detalle,o.pista].filter(Boolean).join(" · "),fechaHora(x.validado_en)]});
+  const t=antiguos?`HISTORIAL ANTERIOR A ${perLabel(antiguos).toUpperCase()}`:`HISTORIAL ${desde?perLabel(desde).toUpperCase():"DESDE EL INICIO"} - ${hasta?perLabel(hasta).toUpperCase():"HASTA HOY"}`;
+  const e=ruc?DB.empresas.find(x=>x.ruc===ruc):null;
+  const hojas=[
+    {nombre:"Resumen",titulo:`INORDER - ${t}`,cols:[{h:"Concepto",w:46,al:"left",negrita:true},{h:"Valor",w:40,al:"left"}],filas:[["Empresa",e?e.nombre:"Todas"],["Validaciones de compras guardadas",String(vc.length)],["Comprobantes en esas validaciones",String(filasVc.length)],["Consultas a SUNAT (ventas y compras)",String(cpe.length)],["Generado",fechaHora(new Date().toISOString())+" por "+(DB.user?DB.user.email:"")]]},
+    {nombre:"Validaciones de compras",titulo:`VALIDACIONES DE COMPRAS - ${t}`,cols:[{h:"RUC empresa",w:13,tipo:"entero"},{h:"Empresa",w:28,al:"left",wrap:true},{h:"Periodo",w:9},{h:"Validado",w:16},{h:"Usuario",w:22,al:"left"},{h:"RUC proveedor",w:13,tipo:"entero"},{h:"Proveedor",w:28,al:"left",wrap:true},{h:"Tipo",w:6},{h:"Serie",w:8},{h:"Número",w:11},{h:"Emisión",w:11,tipo:"fecha"},{h:"Importe",w:12,tipo:"importe"},{h:"Estado",w:13},{h:"Contribuyente",w:13},{h:"Domicilio",w:12},{h:"Resultado",w:18},{h:"Registro mal digitado",w:36,al:"left",wrap:true}],filas:filasVc},
+    {nombre:"Consultas SUNAT",titulo:`CONSULTAS A SUNAT - ${t}`,cols:[{h:"RUC empresa",w:13,tipo:"entero"},{h:"Empresa",w:28,al:"left",wrap:true},{h:"Periodo",w:9},{h:"Libro",w:9},{h:"RUC emisor",w:13,tipo:"entero"},{h:"Razón social",w:28,al:"left",wrap:true},{h:"Tipo",w:6},{h:"Serie",w:8},{h:"Número",w:11},{h:"Emisión",w:11,tipo:"fecha"},{h:"Importe",w:12,tipo:"importe"},{h:"Estado",w:13},{h:"Contribuyente",w:13},{h:"Domicilio",w:12},{h:"Resultado",w:12},{h:"Detalle",w:34,al:"left",wrap:true},{h:"Consultado",w:16}],filas:filasCpe}
+  ];
+  await exportarFormato(`REPORTE_HISTORIAL_${antiguos?"ANTERIOR_"+antiguos:(desde||"INICIO")+"_"+(hasta||"HOY")}${e?"_"+nombreArchivo(e.nombre):""}.xlsx`,hojas,{color:e?colorDe(e):null});
+  return {vc:vc.length,cpe:cpe.length,comprobantes:filasVc.length};
+}
+async function limpiarAntiguos(){
+  const A=MANT.antiguos;if(!A||!DB.admin||!MANT.sql8)return;
+  const b=q("#mantLimpiar");if(b){b.disabled=true;b.textContent="Preparando el reporte…"}
+  try{
+    const r=await reporteHistorial({antiguos:A.corte});
+    if(!await confirmar("Limpiar el historial",`Se descargó el reporte con ${r.vc} validación(es) de compras y ${r.cpe} consulta(s) a SUNAT anteriores a ${perLabel(A.corte).toLowerCase()}. Revisa que el Excel se haya guardado. ¿Borrar ahora esa información de la base de datos? No se puede deshacer.`,"Borrar")){renderMantenimiento();return}
+    for(const t of [DB.v5&&"validaciones_compras",DB.v3&&"validaciones_cpe"].filter(Boolean)){const {error}=await sb.from(t).delete().lt("periodo",A.corte);if(error)throw error}
+    RC.historial=RC.historial.filter(h=>String(h.periodo)>=A.corte);
+    aviso(`Historial limpio: se borraron ${r.vc} validación(es) de compras y ${r.cpe} consulta(s) a SUNAT de más de un año.`);
+    await cargarMantenimiento();renderRcHistorial();
+  }catch(err){aviso("No se pudo limpiar el historial: "+mensajeError(err));renderMantenimiento()}
+}
+async function extraerReporte(){
+  const d=q("#mantDesde").value,h=q("#mantHasta").value,ruc=q("#mantEmpresa").value;
+  const per=v=>v?v.replace("-",""):"";
+  if(d&&h&&per(d)>per(h)){aviso("El periodo «desde» es posterior a «hasta»");return}
+  const b=q("#mantExtraer");b.disabled=true;b.textContent="Preparando…";
+  try{const r=await reporteHistorial({desde:per(d),hasta:per(h),ruc});aviso(r.vc+r.cpe?`Reporte descargado: ${r.comprobantes} comprobante(s) de ${r.vc} validación(es) de compras y ${r.cpe} consulta(s) a SUNAT.`:"Reporte descargado (no hay información en ese rango).")}
+  catch(err){aviso("No se pudo generar el reporte: "+mensajeError(err))}
+  finally{b.disabled=false;b.textContent="Extraer reporte"}
+}
+function enlazarV91(){
+  q("#rcReconsultar").addEventListener("click",rcReconsultarTodo);
+  q("#dlgRc").addEventListener("click",e=>{const b=e.target.closest("[data-rc-reconsultar]");if(b)rcReconsultarFila(+b.dataset.rcReconsultar)});
+  q("#dlgCpe").addEventListener("click",e=>{const b=e.target.closest("[data-cpe-reconsultar]");if(b)cpeReconsultarFila(+b.dataset.cpeReconsultar)});
+  q("#sunatConteoBox").addEventListener("click",e=>{const d=e.target.closest("[data-diag]");if(!d)return;VAL.diag=VAL.diag===d.dataset.diag?"":d.dataset.diag;renderSunat();if(VAL.diag)q("#sunatTabla").closest("section,div.scroll").scrollIntoView({behavior:"smooth",block:"start"})});
+  q("#mantCard").addEventListener("click",e=>{if(e.target.closest("#mantLimpiar"))limpiarAntiguos();if(e.target.closest("#mantExtraer"))extraerReporte();if(e.target.closest("#mantRevisar"))cargarMantenimiento()});
+}
+function renderMantEmpresas(){const s=q("#mantEmpresa");if(!s)return;const v=s.value;s.innerHTML=`<option value="">Todas las empresas</option>`+DB.empresas.slice().sort((a,b)=>a.nombre.localeCompare(b.nombre)).map(e=>`<option value="${e.ruc}">${escH(e.nombre)}</option>`).join("");s.value=v}
+/* ---------- 7. Textos nuevos de las alertas ---------- */
+DIAG_INFO.obs_pista={nivel:"bad",titulo:"SUNAT lo encuentra con otro dato",porque:"Con los datos del registro SUNAT responde «no existe», pero al volver a consultar cambiando un dato a la vez sí lo encontró. El dato indicado está mal registrado.",accion:"Corrige en el registro el dato indicado (tipo, fecha, moneda o importe) y vuelve a validar."};
+DIAG_INFO.cambio={nivel:"info",titulo:"Datos corregidos: falta volver a consultar",porque:"La fecha o el importe del registro cambiaron desde la última consulta a SUNAT, así que esa respuesta ya no sirve.",accion:"Pulsa «Validar comprobantes» (en ventas, «Validar con SUNAT»): se consultan de nuevo."};
+Object.assign(FMT_INFO,{
+  fmt_tipo:{nivel:"warn",g:"serie",titulo:"Serie que parece de otro tipo de comprobante",porque:"Algunas series se usan casi siempre para un tipo de comprobante: FC01 o BC01 para notas de crédito, FD01 o BD01 para notas de débito, EB01 para boletas emitidas en SOL. Si el tipo registrado no coincide, puede ser un error.",accion:"Revisa el tipo con el PDF o XML. Si al validar SUNAT dice «no existe», la página prueba los otros tipos y te dice cuál es."},
+  fmt_mismo_ruc:{nivel:"warn",g:"doc",titulo:"Mismo RUC de la empresa",porque:"El documento del cliente o del proveedor es el RUC de la propia empresa. En ventas solo es correcto en retiros de bienes o transferencias gratuitas; en compras, solo en la liquidación de compra.",accion:"Revisa el documento en el registro; suele ser un RUC copiado de otra fila o columna."},
+  fmt_fac_ruc:{nivel:"bad",g:"doc",titulo:"Factura sin RUC del cliente",porque:"La factura (y sus notas de crédito y débito) se emite a clientes con RUC para que puedan usar el crédito fiscal. Con DNI u otro documento corresponde una boleta, salvo exportaciones a no domiciliados (documento tipo 0).",accion:"Corrige el tipo y número de documento del cliente, o revisa si el comprobante debió ser una boleta."},
+  fmt_boleta700:{nivel:"warn",g:"doc",titulo:"Boleta mayor a S/ 700 sin documento del cliente",porque:"Cuando el importe total de una boleta supera S/ 700 se deben consignar los nombres y el documento de identidad del cliente.",accion:"Completa el DNI u otro documento del cliente en el registro y en el comprobante."},
+  fmt_dup:{nivel:"bad",g:"num",titulo:"Comprobante repetido en el registro",porque:"El mismo tipo, serie y número aparece más de una vez. Puede ser un registro doble que duplica las ventas y el IGV.",accion:"Revisa las filas indicadas y elimina el registro doble en CONCAR."},
+  fmt_serie_rara:{nivel:"warn",g:"serie",titulo:"Serie distinta a las que usa la empresa",porque:"La empresa emite casi todos sus comprobantes de ese tipo con pocas series. Una serie que aparece una o dos veces suele ser un error de digitación (F010 en vez de F001).",accion:"Compara la serie con el comprobante emitido y corrígela si corresponde."}
+});
+function cumpleDiagV(f,r,k){
+  if(k==="tc_dif")return revisarTC(f).length>0;
+  if(k==="est_formato")return fmtV(f).length>0;
+  if(k.startsWith("est_"))return estVentas(r)===k.slice(4);
+  if(k.startsWith("fmt_"))return fmtV(f).some(x=>x.k===k);
+  return diagnosticos(r).includes(k);
+}
+function alertasFmtVentas(){
+  if(VAL.tab!=="ventas")return "";
+  const por={};for(const f of VAL.libros.ventas)for(const x of fmtV(f))(por[x.k]=por[x.k]||[]).push([f,x]);
+  return Object.keys(por).sort((a,b)=>DIAG_ORDEN[fmtInfo(a,"ventas").nivel]-DIAG_ORDEN[fmtInfo(b,"ventas").nivel]||por[b].length-por[a].length).map(k=>{const F=fmtInfo(k,"ventas"),L=por[k];
+    return `<article class="alerta alerta-${F.nivel}${VAL.diag===k?" activa":""}"><div class="alerta-head"><span class="chip ${F.nivel}">${L.length}</span><b>${escH(F.titulo)}</b><button type="button" class="linkbtn" data-diag="${k}" aria-pressed="${VAL.diag===k}">${VAL.diag===k?"Mostrando":"Ver comprobantes"}</button></div>
+      <p>${escH(F.porque)}<span class="fmt-ej">${L.slice(0,3).map(([f,x])=>escH(`fila ${f.fila}: ${x.msg}`)).join("<br>")}${L.length>3?"<br>…":""}</span></p><p class="note"><b>Qué hacer:</b> ${escH(F.accion)}</p></article>`}).join("");
+}
+const BTN_RECONSULTA=(attr,i)=>`<div class="row" style="gap:8px;align-items:center"><button type="button" class="btn ghost sm" ${attr}="${i}">Volver a consultar en SUNAT</button><span class="note">Útil si el emisor lo informó a SUNAT después de la primera consulta. Si corregiste el registro, vuelve a subirlo: lo corregido se consulta solo.</span></div>`;
+function cpeDetalleExtra(f,r,i){
+  const fm=VAL.tab==="ventas"?fmtV(f):[];
+  return `${fm.length?`<div class="fmt-box"><div class="eyebrow">Registro mal digitado</div><ul>${fm.map(z=>`<li class="fmt-${z.nivel}">${escH(z.msg)}<div class="note">${escH(fmtInfo(z.k,"ventas").accion)}</div></li>`).join("")}</ul></div>`:""}${pistaHtml(r)}${enviadoSunatHtml(f)}${paraSunat(f).motivo?"":BTN_RECONSULTA("data-cpe-reconsultar",i)}`;
+}
+function rcDetalleExtra(r,f,i){
+  if(!f||r.origen!=="excel")return "";
+  const a=rcParaApi(f,rcEmpresaRuc());
+  return `${pistaHtml(r.api)}${r.fuente!=="txt"?enviadoSunatHtml(a):""}${paraSunat(a).motivo?"":BTN_RECONSULTA("data-rc-reconsultar",i)}`;
+}
+function ejemplosPista(L){return L.length?`<span class="fmt-ej">${L.slice(0,3).map(([d,m])=>escH(`${d}: ${m}`)).join("<br>")}${L.length>3?"<br>…":""}</span>`:""}
+
+
+/* =====================================================================
+   9d. Versión 9.2: plan de cuentas, reglas por descripción, centros de costo,
+       planilla y beneficios sociales, comprobantes desde PDF, XML, imágenes,
+       SIRE y facturadoras, y carga masiva de compras para CONCAR
+   ===================================================================== */
+
+/* ---------- 1. Plan de cuentas por empresa ---------- */
+const PLAN={porRuc:{},cargando:{}};
+const CCS={porRuc:{},trab:{},cargado:false};
+const FMT_REG={porRuc:{}};
+const CC_BASE=[["100","Producción"],["200","Administración"],["300","Ventas"],["400","Financiero"]];
+async function cargarV92(){
+  DB.v9sql=false;
+  try{const {error}=await sb.from("plan_cuentas").select("id").limit(1);if(error)throw error;DB.v9sql=true}
+  catch(err){if(esFaltaTabla(err)){DB.v9sql=false;return}throw err}
+  const [cc,tr,fm]=await Promise.all([traerTodo("centros_costo","*","id"),traerTodo("trabajador_cc","*","id"),traerTodo("formatos_registro","*","id")]);
+  CCS.porRuc={};for(const r of cc)(CCS.porRuc[r.ruc_empresa]=CCS.porRuc[r.ruc_empresa]||[]).push({codigo:r.codigo,nombre:r.nombre});
+  CCS.trab={};for(const r of tr)(CCS.trab[r.ruc_empresa]=CCS.trab[r.ruc_empresa]||{})[r.doc]={cc:r.cc,nombre:r.nombre};
+  FMT_REG.porRuc={};for(const r of fm)(FMT_REG.porRuc[r.ruc_empresa]=FMT_REG.porRuc[r.ruc_empresa]||{})[r.firma]={nombre:r.nombre,mapa:r.mapa||{}};
+  CCS.cargado=true;
+}
+/* el plan de una empresa se lee la primera vez que se usa (puede tener miles de cuentas) */
+async function asegurarPlan(ruc){
+  if(!DB.v9sql||!/^\d{11}$/.test(ruc)||PLAN.porRuc[ruc]||PLAN.cargando[ruc])return false;
+  PLAN.cargando[ruc]=true;
+  try{
+    const out=[];for(let d=0;;d+=1000){const {data,error}=await sb.from("plan_cuentas").select("cuenta,nombre,analitica,anexo,pide_cc,moneda").eq("ruc_empresa",ruc).order("cuenta").range(d,d+999);if(error)throw error;out.push(...data);if(data.length<1000)break}
+    PLAN.porRuc[ruc]=planDeFilas(out);return true;
+  }catch(err){aviso("No se pudo leer el plan de cuentas: "+mensajeError(err));return false}
+  finally{delete PLAN.cargando[ruc]}
+}
+function planDeFilas(filas){const m=new Map();for(const r of filas)m.set(String(r.cuenta),{cuenta:String(r.cuenta),nombre:r.nombre||"",analitica:r.analitica!==false,anexo:r.anexo||"",pide_cc:!!r.pide_cc,moneda:r.moneda||""});return {m,anal:[...m.values()].filter(x=>x.analitica).map(x=>x.cuenta).sort()}}
+const planDe=ruc=>{const P=PLAN.porRuc[ruc];return P&&P.m.size?P:null};
+const cuentaPlan=(ruc,c)=>{const P=planDe(ruc);return P?P.m.get(String(c||""))||null:null};
+/* cuenta sugerida «6211» → primera cuenta de movimiento de tu plan que empieza así (621101) */
+function resolverCuenta(ruc,c){
+  c=String(c||"").trim();const P=planDe(ruc);if(!P||!/^\d+$/.test(c))return c;
+  const x=P.m.get(c);if(x&&x.analitica)return c;
+  const y=P.anal.find(a=>a.startsWith(c));return y||c;
+}
+/* lee el plan exportado por CONCAR (CUENTA · DESCRIPCION · TIP. CTA. · ANE · CEN. COS. · MON.) o una lista simple */
+function leerPlanCuentas(wb){
+  for(const n of wb.SheetNames){
+    const aoa=XLSX.utils.sheet_to_json(wb.Sheets[n],{header:1,raw:false,defval:""});
+    for(let i=0;i<Math.min(aoa.length,40);i++){
+      const L=(aoa[i]||[]).map(nrm);const ci=L.findIndex(t=>/^(CUENTA|CODIGO|CTA\.?|N° CUENTA|NUMERO DE CUENTA)$/.test(t)),di=L.findIndex(t=>/^(DESCRIPCION|NOMBRE|DENOMINACION)/.test(t));
+      if(ci<0||di<0)continue;
+      const ti=L.findIndex(t=>/^TIP\.? ?CTA|^TIPO( DE)? CUENTA/.test(t)),ai=L.findIndex(t=>/^ANE\.?$|^ANEXO$|^TIPO ANEXO/.test(t)),cci=L.findIndex(t=>/^CEN\.? ?COS|^CENTRO DE COSTO|^C\.? ?COSTO/.test(t)),mi=L.findIndex(t=>/^MON\.?$|^MONEDA$/.test(t));
+      const out=[];
+      for(let r=i+1;r<aoa.length;r++){
+        const fila=aoa[r]||[];const cta=String(fila[ci]||"").trim();if(!/^\d{1,12}$/.test(cta))continue;
+        const tip=ti>=0?String(fila[ti]||"").trim():"";const nom=String(fila[di]||"").replace(/\s+/g," ").trim();
+        out.push({cuenta:cta,nombre:nom.slice(0,120),analitica:ti>=0?!!tip:cta.length>=6,anexo:ai>=0?String(fila[ai]||"").trim().slice(0,2):"",pide_cc:cci>=0?/^S/i.test(String(fila[cci]||"").trim()):false,moneda:mi>=0?String(fila[mi]||"").trim().slice(0,3):""});
+      }
+      if(out.length)return {hoja:n,cuentas:out,conTipo:ti>=0,conCC:cci>=0,conAnexo:ai>=0};
+    }
+  }
+  throw new Error("No encontré las columnas «Cuenta» y «Descripción» del plan de cuentas.");
+}
+async function importarPlan(file,reemplazar){
+  const ruc=CTX.ruc;if(!/^\d{11}$/.test(ruc)){aviso("Elige primero la empresa en la barra de arriba");return}
+  if(!DB.v9sql){aviso("Para guardar el plan de cuentas ejecuta supabase_actualizacion_v9.sql en Supabase.");return}
+  try{
+    const wb=XLSX.read(new Uint8Array(await file.arrayBuffer()),{type:"array"});const P=leerPlanCuentas(wb);
+    const filas=P.cuentas.map(x=>({ruc_empresa:ruc,...x}));
+    for(let i=0;i<filas.length;i+=500){const {error}=await sb.from("plan_cuentas").upsert(filas.slice(i,i+500),{onConflict:"ruc_empresa,cuenta"});if(error)throw error}
+    let quitadas=0;
+    if(reemplazar){const nuevas=new Set(filas.map(f=>f.cuenta));const viejas=[...((PLAN.porRuc[ruc]||{m:new Map()}).m.keys())].filter(c=>!nuevas.has(c));
+      for(let i=0;i<viejas.length;i+=200){const {error}=await sb.from("plan_cuentas").delete().eq("ruc_empresa",ruc).in("cuenta",viejas.slice(i,i+200));if(error)throw error}quitadas=viejas.length}
+    delete PLAN.porRuc[ruc];await asegurarPlan(ruc);
+    const an=filas.filter(f=>f.analitica).length,cc=filas.filter(f=>f.pide_cc).length;
+    aviso(`Plan de cuentas importado: ${filas.length} cuentas (${an} de movimiento${P.conCC?`, ${cc} piden centro de costo`:""})${quitadas?`, ${quitadas} quitada(s)`:""}.`);
+    renderConcar();
+  }catch(err){aviso("No se pudo importar el plan: "+mensajeError(err))}
+}
+async function guardarCuentaPlan(ruc,x){
+  if(!DB.v9sql){aviso("Ejecuta supabase_actualizacion_v9.sql en Supabase.");return false}
+  const {error}=await sb.from("plan_cuentas").upsert([{ruc_empresa:ruc,...x}],{onConflict:"ruc_empresa,cuenta"});
+  if(error){aviso(mensajeError(error));return false}
+  const P=PLAN.porRuc[ruc]||(PLAN.porRuc[ruc]=planDeFilas([]));P.m.set(x.cuenta,{...x});P.anal=[...P.m.values()].filter(y=>y.analitica).map(y=>y.cuenta).sort();return true;
+}
+async function quitarCuentaPlan(ruc,cuenta){
+  const {error}=await sb.from("plan_cuentas").delete().eq("ruc_empresa",ruc).eq("cuenta",cuenta);
+  if(error){aviso(mensajeError(error));return false}
+  const P=PLAN.porRuc[ruc];if(P){P.m.delete(cuenta);P.anal=P.anal.filter(a=>a!==cuenta)}return true;
+}
+
+/* ---------- 2. Centros de costo ---------- */
+const ccDe=ruc=>(CCS.porRuc[ruc]&&CCS.porRuc[ruc].length?CCS.porRuc[ruc]:CC_BASE.map(([codigo,nombre])=>({codigo,nombre,base:true})));
+const ccNombre=(ruc,c)=>{const x=ccDe(ruc).find(y=>y.codigo===c);return x?x.nombre:""};
+const ccTrab=(ruc,doc)=>((CCS.trab[ruc]||{})[doc]||{}).cc||"";
+async function guardarCentros(ruc,lista){
+  if(!DB.v9sql){aviso("Ejecuta supabase_actualizacion_v9.sql en Supabase.");return false}
+  const prev=(CCS.porRuc[ruc]||[]).map(x=>x.codigo),nuevos=lista.map(x=>x.codigo);
+  if(lista.length){const {error}=await sb.from("centros_costo").upsert(lista.map(x=>({ruc_empresa:ruc,codigo:x.codigo,nombre:x.nombre})),{onConflict:"ruc_empresa,codigo"});if(error){aviso(mensajeError(error));return false}}
+  const quitar=prev.filter(c=>!nuevos.includes(c));
+  if(quitar.length){const {error}=await sb.from("centros_costo").delete().eq("ruc_empresa",ruc).in("codigo",quitar);if(error){aviso(mensajeError(error));return false}}
+  CCS.porRuc[ruc]=lista.map(x=>({codigo:x.codigo,nombre:x.nombre}));return true;
+}
+async function guardarCCTrab(ruc,lista){
+  if(!DB.v9sql){aviso("Ejecuta supabase_actualizacion_v9.sql en Supabase.");return false}
+  const llenas=lista.filter(x=>x.cc),vacias=lista.filter(x=>!x.cc&&ccTrab(ruc,x.doc));
+  if(llenas.length){const {error}=await sb.from("trabajador_cc").upsert(llenas.map(x=>({ruc_empresa:ruc,doc:x.doc,nombre:String(x.nombre||"").slice(0,120),cc:x.cc})),{onConflict:"ruc_empresa,doc"});if(error){aviso(mensajeError(error));return false}}
+  if(vacias.length){const {error}=await sb.from("trabajador_cc").delete().eq("ruc_empresa",ruc).in("doc",vacias.map(x=>x.doc));if(error){aviso(mensajeError(error));return false}}
+  const m=(CCS.trab[ruc]=CCS.trab[ruc]||{});for(const x of llenas)m[x.doc]={cc:x.cc,nombre:x.nombre};for(const x of vacias)delete m[x.doc];
+  return true;
+}
+
+/* ---------- 3. Reglas por descripción, proveedor y cliente ----------
+   Se guardan en cuentas_concar: «pal:ALQUILER,ARRENDAMIENTO» → cuenta (y el centro de costo en «valor»). */
+const palabrasDe=clave=>clave.slice(4).split(",").map(s=>s.trim()).filter(Boolean);
+function reglasPalabra(ruc,libro){return reglas(ruc,libro,"pal:").map(r=>({...r,palabras:palabrasDe(r.clave)})).sort((a,b)=>Math.max(...b.palabras.map(p=>p.length))-Math.max(...a.palabras.map(p=>p.length)))}
+function buscarPalabra(ruc,libro,texto){
+  const t=" "+nrm(texto||"").replace(/[^A-Z0-9Ñ]+/g," ")+" ";if(t.trim()==="")return null;
+  for(const r of reglasPalabra(ruc,libro))for(const p of r.palabras){const q0=" "+nrm(p).replace(/[^A-Z0-9Ñ]+/g," ").trim()+" ";if(q0.trim()&&t.includes(q0))return {...r,palabra:p}}
+  return null;
+}
+/* cuenta de gasto (compras) o de ingreso (ventas) de un comprobante y su centro de costo */
+function cuentaDe(ruc,libro,d,usadas){
+  const base=ctaConf(ruc,"general","centro_costo");
+  const man=CON.manual[(libro==="compras"?"C|":"V|")+d.clave];if(man)return {cuenta:man.cuenta||man,cc:man.cc!=null?man.cc:base,origen:"elegida aquí"};
+  const doc=String(d.doc||"").replace(/\D/g,"");
+  const pr=(CTA.porRuc[ruc]||{})[ctaKey(libro,(libro==="compras"?"prov:":"cli:")+doc)];
+  if(pr&&pr.cuenta)return {cuenta:pr.cuenta,cc:pr.valor||base,origen:libro==="compras"?"regla del proveedor":"regla del cliente"};
+  const p=buscarPalabra(ruc,libro,`${d.desc||""} ${d.nombre||""}`);
+  if(p)return {cuenta:p.cuenta,cc:p.valor||base,origen:`palabra «${p.palabra}»`};
+  if(libro==="compras"){const t=ctaConf(ruc,"compras","tipo:"+rcTipo(d.tipo));if(t)return {cuenta:t,cc:base,origen:`regla del tipo ${rcTipo(d.tipo)}`}}
+  return {cuenta:cta(ruc,libro,libro==="compras"?"gasto":"ingreso",usadas),cc:base,origen:"cuenta por defecto"};
+}
+const ERR_ES={"#N/A":"#N/D","#DIV/0!":"#¡DIV/0!","#VALUE!":"#¡VALOR!","#REF!":"#¡REF!","#NAME?":"#¿NOMBRE?","#NUM!":"#¡NUM!","#NULL!":"#¡NULO!"};
+
+/* ---------- 4. Planilla: registro de planilla y provisión de beneficios sociales ----------
+   Registro de planilla: con los conceptos del PLAME de cada trabajador.
+     Debe: sueldos (oficina / operativa), movilidad por trabajador, vacaciones, gratificación y CTS pagadas
+           contra su provisión (41x por trabajador) y aportes del empleador.
+     Haber: AFP por AFP (anexo = RUC de la AFP), ONP, renta de 5ta y neto por trabajador (anexo = DNI).
+   Beneficios sociales: con el cuadro PROVISIONES de la liquidación (provisión, no lo pagado).
+     Gratificación + bonificación en una misma cuenta, CTS y vacaciones; haber por trabajador. */
+const AFP_RUC={INTEGRA:"20157036794",PRIMA:"20510398158",PROFUTURO:"20142829551",HABITAT:"20551464971"};
+const afpRuc=n=>{const t=nrm(n);for(const [k,v] of Object.entries(AFP_RUC))if(t.includes(k))return v;return ""};
+const PL_VAC=/^(0114|0117|0118)$/,PL_GRATI=/^(04\d\d|0312|0313)$/,PL_AFP=/^(0601|0606|0608)$/;
+const MES_TXT=p=>MESES_UI[+p.slice(4)-1].toUpperCase();
+const plantillaTexto=(t,p)=>String(t).replace(/\{MES\}/g,MES_TXT(p)).replace(/\{AÑO\}|\{ANO\}|\{AAAA\}/g,p.slice(0,4)).replace(/\{MM\}/g,p.slice(4)).replace(/\{AA\}/g,p.slice(2,4));
+/* columnas extra de la hoja de planilla: cuadro PROVISIONES, tipo de planilla y área */
+function extrasPlanilla(a){
+  const out={ok:false,porFila:{},cols:{}};
+  if(!a||!a.wb||!a.hoja||!a.wb.Sheets[a.hoja])return out;
+  const ws=a.wb.Sheets[a.hoja],rg=XLSX.utils.decode_range(ws["!ref"]||"A1");
+  const txt=(r,c)=>{const x=ws[XLSX.utils.encode_cell({r,c})];return x?String(x.w??x.v??"").trim():""};
+  let hr=-1;
+  for(let r=rg.s.r;r<=Math.min(rg.e.r,40)&&hr<0;r++)for(let c=rg.s.c;c<=rg.e.c;c++){const t=nrm(txt(r,c));if(/^PROVISION (DE )?GRATI/.test(t)||t==="DNI"||/^N(RO|°|º)? ?(DE )?DOC/.test(t)){if(/^PROVISION/.test(t)||[...Array(rg.e.c+1).keys()].some(k=>/^PROVISION/.test(nrm(txt(r,k))))){hr=r;break}}}
+  if(hr<0)return out;
+  const busca=re=>{for(let c=rg.s.c;c<=rg.e.c;c++)if(re.test(nrm(txt(hr,c))))return c;return -1};
+  const C={grati:busca(/^PROVISION (DE )?GRATI/),bonif:busca(/^PROVISION (DE )?BONIF/),cts:busca(/^PROVISION (DE )?CTS/),vac:busca(/^PROVISION (DE )?VACAC/),
+    vacPag:busca(/^VACACIONES PAGADAS/),bbssPag:busca(/^(BBSS|BENEFICIOS SOCIALES) PAGAD/),total:busca(/^TOTAL PROVISION/),
+    oficina:busca(/^PLANILLA (DE )?OFICINA$/),operativa:busca(/^PLANILLA (DE )?(OPERATIVA|OBRA)$/),area:busca(/^(AREA|CUENTA|CENTRO DE COSTO|C\.? ?COSTO|PROYECTO)$/)};
+  out.cols=C;out.ok=C.grati>=0||C.cts>=0||C.vac>=0;out.fila=hr+1;
+  const num=(r,c)=>{if(c<0)return {v:0};const x=ws[XLSX.utils.encode_cell({r,c})];if(!x||x.v==null||x.v==="")return {v:0};if(x.t==="e")return {v:0,err:ERR_ES[x.w]||x.w||"#N/D"};if(typeof x.v==="number")return {v:x.v};const s=String(x.v).trim();if(/^#/.test(s))return {v:0,err:s};const n=numVal(s);return {v:isNaN(n)?0:n}};
+  for(const w of a.trabajadores){
+    if(!w.fila)continue;const r=w.fila-1;const err=[];
+    const g=k=>{const x=num(r,C[k]);if(x.err)err.push({col:XLSX.utils.encode_col(C[k]),titulo:txt(hr,C[k]),valor:x.err});return x.v};
+    const lleno=c=>{const t=c>=0?txt(r,c):"";return t&&!/^-+$/.test(t)};
+    out.porFila[w.fila]={grati:g("grati"),bonif:g("bonif"),cts:g("cts"),vac:g("vac"),vacPag:g("vacPag"),bbssPag:g("bbssPag"),total:g("total"),err,
+      tipo:lleno(C.oficina)?"oficina":lleno(C.operativa)?"operativa":"",area:C.area>=0?txt(r,C.area):""};
+  }
+  return out;
+}
+function planillaDatos(){const a=ENGINE&&ENGINE.asientoPlanilla?ENGINE.asientoPlanilla():null;if(!a)return null;if(!a._x)a._x=extrasPlanilla(a);return a}
+function asientosPlanillaV92(ruc,periodo,usadas,avisos,errores){
+  const a=planillaDatos();if(!a||a.ruc!==ruc)return [];
+  const sub=cta(ruc,"general","sub_planilla",usadas),X=a._x,P=planDe(ruc);
+  const bbss=CON.plSub==="bbss";
+  const A=(clave,def)=>{const c=ctaConf(ruc,"planilla",clave);if(c)return resolverCuenta(ruc,c);const d=CTA_DEF[ctaKey("planilla",clave)];if(d!=null){usadas.add(ctaKey("planilla",clave));return resolverCuenta(ruc,d)}usadas.add(ctaKey("planilla",def||"ingreso"));return resolverCuenta(ruc,CTA_DEF[ctaKey("planilla",def||"ingreso")])};
+  const codCfg=c=>ctaConf(ruc,"planilla",c);
+  const porTrab=(cuenta,def)=>{const x=P&&P.m.get(cuenta);return x?!!x.anexo:def};
+  const ccBase=ctaConf(ruc,"general","centro_costo");
+  const necesitaCC=cuenta=>{const x=P&&P.m.get(cuenta);return x?x.pide_cc:/^6/.test(cuenta)&&(!!ccBase||Object.keys(CCS.trab[ruc]||{}).length>0)};
+  const ag=new Map(),sinCC=new Set();
+  const add=(cuenta,dh,imp,w,forzarTrab,anexoFijo,glosad)=>{
+    imp=+imp||0;if(Math.abs(imp)<0.0005)return;
+    const trab=anexoFijo?false:porTrab(cuenta,!!forzarTrab);
+    let cc="";if(dh==="D"&&necesitaCC(cuenta)){cc=(w&&ccTrab(ruc,w.doc))||ccBase;if(!cc)sinCC.add(cuenta)}
+    const anexo=anexoFijo||(trab&&w?w.doc:"");
+    const k=`${cuenta}|${dh}|${anexo}|${cc}`;const x=ag.get(k)||{cuenta,dh,imp:0,anexo,cc,glosad:glosad||(trab&&w?String(w.nombre).slice(0,30):"")};x.imp+=imp;ag.set(k,x);
+  };
+  const negativos=[];
+  if(!bbss){
+    for(const w of a.trabajadores){
+      const ex=X.porFila[w.fila]||{};let ing=0,desc=0;
+      const sueldo=ex.tipo==="oficina"?A("sueldo_oficina","ingreso"):ex.tipo==="operativa"?A("sueldo_operativa","ingreso"):A("ingreso");
+      for(const l of w.lineas){
+        const c=l.code,v=+l.a||0;if(Math.abs(v)<0.0005)continue;const conf=codCfg(c);
+        if(/^08/.test(c)){const par=String(conf||CTA_DEF[ctaKey("planilla",c)]||CTA_DEF["planilla|08"]).split(">");if(!conf)usadas.add(ctaKey("planilla",CTA_DEF[ctaKey("planilla",c)]?c:"08"));add(resolverCuenta(ruc,par[0]),"D",v,w,false);add(resolverCuenta(ruc,par[1]||"4031"),"H",v,w,false);continue}
+        if(/^0[67]/.test(c)){
+          if(PL_AFP.test(c)){const cu=conf?resolverCuenta(ruc,conf):A("afp");const ar=afpRuc(w.pension);add(cu,"H",v,w,false,ar||String(w.pension||"AFP").slice(0,18).toUpperCase(),ar?"":"AFP");if(!ar)avisos.push(`AFP de ${w.nombre}: «${w.pension||"sin nombre"}» no se reconoce; se usa el nombre como anexo.`)}
+          else if(c==="0605")add(conf?resolverCuenta(ruc,conf):A("0605"),"H",v,w,true);
+          else if(c==="0607")add(conf?resolverCuenta(ruc,conf):A("0607"),"H",v,w,false);
+          else if(/^07/.test(c))add(conf?resolverCuenta(ruc,conf):A("07"),"H",v,w,true);
+          else add(conf?resolverCuenta(ruc,conf):A("06"),"H",v,w,false);
+          desc+=v;continue;
+        }
+        let cu,trab=false;
+        if(conf){cu=resolverCuenta(ruc,conf);trab=/^(14|41|0909)/.test(conf)}
+        else if(PL_VAC.test(c)){cu=A("vac_pagada");trab=true}
+        else if(PL_GRATI.test(c)){cu=A("grati_pagada");trab=true}
+        else if(c==="0904"){cu=A("cts_pagada");trab=true}
+        else if(c==="0909"){cu=A("0909");trab=true}
+        else cu=sueldo;
+        add(cu,"D",v,w,trab);ing+=v;
+      }
+      const n=ing-desc;
+      if(n>0.004)add(A("neto"),"H",n,w,true);else if(n<-0.004)negativos.push(`${w.nombre}: los descuentos (${money(desc)}) superan los ingresos (${money(ing)})`);
+    }
+    if(negativos.length)errores.push(...negativos.map(t=>"Neto negativo · "+t));
+    if(X.ok){const malas=a.trabajadores.filter(w=>X.porFila[w.fila]&&X.porFila[w.fila].err.length);if(malas.length)avisos.push(`El cuadro de PROVISIONES tiene errores (#N/D u otros) en ${malas.length} trabajador(es): ${malas.slice(0,3).map(w=>"fila "+w.fila).join(", ")}${malas.length>3?"…":""}. No afecta este asiento, pero tendrás que corregirlo para el de beneficios sociales.`)}
+    if(!X.cols||X.cols.oficina<0)avisos.push("La hoja no tiene las columnas «Planilla oficina / operativa»: todos los sueldos van a la misma cuenta.");
+  }else{
+    if(!X.ok){errores.push("No encontré el cuadro «PROVISIONES» (Provisión grati, CTS, vacaciones) en la hoja de planilla de la liquidación.");return []}
+    const gD=A("prov_grati"),cD=A("prov_cts"),vD=A("prov_vac"),gH=A("prov_grati_h"),cH=A("prov_cts_h"),vH=A("prov_vac_h");
+    for(const w of a.trabajadores){
+      const ex=X.porFila[w.fila];if(!ex)continue;
+      if(ex.err.length){errores.push(`Fila ${w.fila} · ${w.nombre}: ${ex.err.map(e=>`${e.valor} en «${e.titulo}» (columna ${e.col})`).join(", ")}. Corrige la fórmula en la liquidación y vuelve a subirla.`);continue}
+      if(ex.total<-0.004&&!CON.revisado[w.doc])errores.push({tipo:"negativo",doc:w.doc,txt:`Fila ${w.fila} · ${w.nombre}: total de provisiones negativo (${money(ex.total)}). Las vacaciones pagadas (${money(ex.vacPag)}) superan la provisión de vacaciones del mes (${money(ex.vac)}), así que su saldo de vacaciones por pagar queda negativo. Corrige la provisión en la liquidación, o marca «Revisado» si es correcto.`});
+      const gr=ex.grati+ex.bonif,ct=ex.cts,va=ex.vac;
+      for(const [d,h,v] of [[gD,gH,gr],[cD,cH,ct],[vD,vH,va]]){if(v<-0.004){errores.push(`Fila ${w.fila} · ${w.nombre}: provisión negativa (${money(v)}).`);continue}add(d,"D",v,w,false);add(h,"H",v,w,true)}
+    }
+  }
+  for(const c of sinCC)errores.push(`La cuenta ${c} pide centro de costo: asígnalo a los trabajadores o elige uno por defecto.`);
+  const fecha=ultimoDia(periodo);
+  const glosa=plantillaTexto(ctaConf(ruc,"planilla",bbss?"glosa_bbss":"glosa")||(bbss?"PROV. BBSS {MES} {AÑO}":"PLANILLA {MES} {AÑO}"),periodo).slice(0,40);
+  const ndoc=plantillaTexto(ctaConf(ruc,"planilla","ndoc")||"{MM}-{AAAA}",periodo).slice(0,20);
+  const num=periodo.slice(4)+String(bbss?CON.numBbss:CON.num).padStart(4,"0");
+  /* importes: se suman sin redondear y se redondea cada línea; la diferencia de céntimos se ajusta en el gasto más grande */
+  for(const x of ag.values())x.imp=r2c(x.imp);for(const [k,x] of ag)if(!x.imp)ag.delete(k);
+  {const dd=r2c([...ag.values()].reduce((s,x)=>s+(x.dh==="D"?x.imp:-x.imp),0));if(dd&&Math.abs(dd)<=0.05){const g=[...ag.values()].filter(x=>x.dh==="D"&&!x.anexo).sort((a,b)=>b.imp-a.imp)[0]||[...ag.values()].filter(x=>x.dh==="D").sort((a,b)=>b.imp-a.imp)[0];if(g)g.imp=r2c(g.imp-dd)}}
+  const lineas=[...ag.values()].sort((x,y)=>(x.dh===y.dh?0:x.dh==="D"?-1:1)||String(x.cuenta).localeCompare(String(y.cuenta))||String(x.anexo).localeCompare(String(y.anexo)))
+    .map(x=>lineaC({sub,num,fecha,glosa,cuenta:x.cuenta,anexo:x.anexo,cc:x.cc,dh:x.dh,imp:x.imp,tdoc:"PL",ndoc,fdoc:fecha,glosad:glosa.slice(0,30),ftc:fecha}));
+  if(!lineas.length)return [];
+  return [{clave:bbss?"B":"P",doc:bbss?`Provisión de beneficios sociales ${perLabel(periodo)}`:`Planilla ${perLabel(periodo)}`,nombre:`${a.trabajadores.length} trabajador(es) · ${a.archivo||""}`,lineas}];
+}
+
+/* ---------- 5. Lectura de comprobantes: XML (UBL de SUNAT), PDF, código QR y texto de imágenes ---------- */
+const CPE_SERIE=/(?:^|[^A-Z0-9])((?:[FBE][A-Z0-9]{3})|(?:EB\d{2})|(?:\d{4}))\s?[-–—]\s?(\d{1,8})(?![\d.,])/;
+const montoTxt=s=>{s=String(s||"").replace(/[^\d.,-]/g,"");if(!s)return NaN;if(/,\d{2}$/.test(s)&&!/\.\d{2}$/.test(s))s=s.replace(/\./g,"").replace(",",".");else s=s.replace(/,/g,"");return +s};
+function fechaCpe(s){
+  s=String(s||"");let m=s.match(/(\d{4})-(\d{2})-(\d{2})/);if(m)return `${m[3]}/${m[2]}/${m[1]}`;
+  m=s.match(/(\d{1,2})\s?[\/.\-:]\s?(\d{1,2})\s?[\/.\-]\s?(\d{2,4})(?!\d)/);if(!m)return "";
+  let [d,mo,y]=[+m[1],+m[2],m[3]];if(y.length===2)y="20"+y;if(d<1||d>31||mo<1||mo>12)return "";return `${p2(d)}/${p2(mo)}/${y}`;
+}
+const rucOk=r=>/^(10|15|16|17|20)\d{9}$/.test(r)&&rucValido(r);
+const sinTildes=s=>String(s||"").normalize("NFD").replace(/[̀-ͯ]/g,"").toUpperCase();
+/* texto del comprobante (líneas) → datos */
+function parseTextoCpe(lineas){
+  const L=lineas.map(l=>String(l||"").replace(/\s+/g," ").trim()).filter(Boolean),U=L.map(sinTildes),T=U.join("\n");
+  const d={tipo:"",serie:"",numero:"",fecha:"",fvenc:"",emisorRuc:"",emisorNombre:"",receptorDoc:"",receptorTipoDoc:"",receptorNombre:"",moneda:"PEN",base:NaN,igv:NaN,exonerado:0,inafecto:0,icbper:0,otros:0,total:NaN,desc:"",ref:null,detr:null,tc:0};
+  const sinEsp=T.replace(/(?<=\b[A-Z]) (?=[A-Z]{2,}\b)/g,"");
+  d.tipo=/NOTA DE CREDITO/.test(sinEsp)?"07":/NOTA DE DEBITO/.test(sinEsp)?"08":/RECIBO POR HONORARIOS/.test(sinEsp)?"02":/LIQUIDACION DE COMPRA/.test(sinEsp)?"04":/BOLETA/.test(sinEsp)?"03":/FACTURA/.test(sinEsp)?"01":/TICKET/.test(sinEsp)?"12":"";
+  /* serie y número (el de la nota que modifica va aparte) */
+  const iMod=U.findIndex(u=>/MODIFICA|REFERENCIA|AFECTADO/.test(u));
+  for(let i=0;i<U.length;i++){if(iMod>=0&&i>=iMod&&i<=iMod+2)continue;const m=U[i].replace(/[|]/g," ").match(CPE_SERIE);if(m&&!/RUC|TEL|CTA|CCI|CUENTA|DNI/.test(U[i].slice(0,Math.max(0,U[i].indexOf(m[1])))) ){d.serie=m[1];d.numero=m[2];break}}
+  if(d.serie){const otros=new Set();for(let i=0;i<U.length;i++){const m=U[i].replace(/[|]/g," ").match(CPE_SERIE);if(m&&m[1]===d.serie&&+m[2]!==+d.numero&&!(iMod>=0&&i>=iMod&&i<=iMod+3))otros.add(String(+m[2]))}if(otros.size)d.dudaNumero=[String(+d.numero),...otros].map(n=>d.serie+"-"+n)}
+  if(iMod>=0){for(let i=iMod;i<=Math.min(iMod+3,U.length-1);i++){const m=U[i].replace(/\s?-\s?/g,"-").match(CPE_SERIE);if(m&&!(m[1]===d.serie&&m[2]===d.numero)){d.ref={tipo:/BOLETA/.test(U[i]+U[iMod])?"03":"01",serie:m[1],numero:m[2],fecha:fechaCpe(U[i].slice(U[i].indexOf(m[2])))};break}}}
+  /* RUC: el primero es del emisor; el siguiente, del cliente */
+  const rucs=[];for(const u of U)for(const m of u.matchAll(/(?<!\d)(\d{11})(?!\d)/g))if(rucOk(m[1])&&!rucs.includes(m[1]))rucs.push(m[1]);
+  d.emisorRuc=rucs[0]||"";
+  const iCli=(()=>{for(const re of [/SENOR/,/^CLIENTE\b/,/RAZON SOCIAL/,/ADQUIRI?ENTE/,/DOCUMENTO ?RUC/]){const i=U.findIndex(u=>re.test(u));if(i>=0)return i}return -1})();
+  if(rucs[1])d.receptorDoc=rucs[1],d.receptorTipoDoc="6";
+  else{const m=T.match(/(?:DNI|D\.N\.I\.?|DOC(?:UMENTO)?\.? ?(?:DE )?IDENTIDAD)\s*:?\s*(\d{8})(?!\d)/);if(m)d.receptorDoc=m[1],d.receptorTipoDoc="1"}
+  /* nombres */
+  const tipoPal=/\b(FACTURA|BOLETA|NOTA DE (CREDITO|DEBITO)|ELECTRONICA|DE VENTA|RECIBO)\b.*$/;
+  const iRuc0=U.findIndex(u=>d.emisorRuc&&u.includes(d.emisorRuc));
+  const cab=L.slice(0,Math.max(5,iRuc0>=0?iRuc0+1:6)).map(x=>sinTildes(x).replace(tipoPal,"").replace(/RUC.*$/,"").trim()).filter(x=>x.length>2&&!/^[\d\s.,-]+$/.test(x)&&!/^(AV|CAL|JR|CALLE|OTR|MZ|URB|PSJE|CARRETERA|TELEF)/.test(x));
+  d.emisorNombre=(cab.find(x=>/\b(S\.?A\.?C|S\.?A\.?|E\.?I\.?R\.?L|S\.?R\.?L|SOCIEDAD|SAC|EIRL|SRL|S\.? ?A\.?A)\b/.test(x)&&x.length>5)||cab.find(x=>x.length>3)||"").replace(/[^A-Z0-9Ñ&.,\- ]/g,"").trim().slice(0,100);
+  if(iCli>=0){
+    const corte=/:|^(RUC|DNI|DIRECCION|FECHA|MONEDA|TIPO|AV\.|CAL\.|JR\.)|DOCUMENTO|EMISION/;
+    const tras=sinTildes(L[iCli]).replace(/^.*?(SENOR\(?ES\)?|CLIENTE|RAZON SOCIAL|ADQUIRI?ENTE)\s*:?\s*/,"").replace(/\b(RUC|DNI|FECHA)\b.*$/,"").trim();
+    const antes=[],despues=[];
+    if(/SENOR/.test(U[iCli])){for(let i=iCli-1;i>=Math.max(0,iCli-2)&&!corte.test(U[i]);i--)antes.unshift(U[i])}
+    for(let i=iCli+1;i<=Math.min(U.length-1,iCli+2)&&!corte.test(U[i]);i++)despues.push(U[i]);
+    d.receptorNombre=[...antes,tras,...despues].filter(x=>x&&!/^[:.\-]+$/.test(x)&&!/^\d+$/.test(x)).join(" ").replace(/^[^A-Z0-9]+/,"").replace(/\s+/g," ").trim().slice(0,100)}
+  /* fechas */
+  const anio=new Date().getFullYear(),plaus=f=>{const y=+String(f).slice(6);return y>=anio-4&&y<=anio+1};
+  const cands=[];const fe=T.match(/(?:FECHA DE EMISION|F\. ?EMISION|FECHA EMISION|EMISION|FECHA)\s*:?\s*(\d{1,2}\s?[\/.\-:]\s?\d{1,2}\s?[\/.\-]\s?\d{2,4}|\d{4}-\d{2}-\d{2})/);if(fe)cands.push(fechaCpe(fe[1]));
+  for(const m of T.matchAll(/\d{1,2}\s?[\/.\-:]\s?\d{1,2}\s?[\/.\-]\s?\d{2,4}(?!\d)|\d{4}-\d{2}-\d{2}/g))cands.push(fechaCpe(m[0]));
+  d.fecha=cands.find(f=>f&&plaus(f))||"";
+  const iVen=U.findIndex(u=>/VENC/.test(u));if(iVen>=0){for(let i=iVen;i<Math.min(U.length,iVen+3);i++){const f=fechaCpe(U[i].replace(/^.*?VENC[^0-9]*/,""));if(f){d.fvenc=f;break}}}
+  d.moneda=/DOLAR|US\$|\bUSD\b/.test(T)?"USD":"PEN";
+  const tcm=T.match(/TIPO DE CAMBIO\s*:?\s*S?\/?\s*(\d\.\d{2,4})/);if(tcm)d.tc=+tcm[1];
+  /* importes: la última línea que tiene el rótulo y un monto con 2 decimales */
+  const AMT=/(-?\d{1,3}(?:[,]\d{3})*(?:\.\d{2})|-?\d+\.\d{2})(?!\d)/;
+  const ult=(re,excl)=>{let v=NaN;for(const u of U){if(!re.test(u)||(excl&&excl.test(u)))continue;const tras=u.slice(u.search(re));const m=tras.replace(/(\d)\s+(\d{3}\.\d{2})/g,"$1$2").match(AMT);if(m)v=montoTxt(m[1])}return v};
+  const vv=ult(/VALOR (DE )?VENTA/,/GRATUITA/),og=ult(/OP\.? ?GRAVAD|OPERACION(ES)? GRAVAD|GRAVADO|GRAVADA/),st=ult(/SUB ?TOTAL/);
+  d.base=!isNaN(vv)?vv:!isNaN(og)?og:st;
+  d.igv=ult(/\bI\.? ?G\.? ?V\b|\bIGV\b/,/INCLUYE IGV|SIN IGV/);
+  const ex=ult(/EXONERAD/),ia=ult(/INAFECT/),ic=ult(/ICBPER/);d.exonerado=isNaN(ex)?0:ex;d.inafecto=isNaN(ia)?0:ia;d.icbper=isNaN(ic)?0:ic;
+  d.total=ult(/IMPORTE TOTAL/,/LETRAS|SON:/);if(isNaN(d.total))d.total=ult(/TOTAL A PAGAR|TOTAL A COBRAR/);if(isNaN(d.total))d.total=ult(/^TOTA ?L\b|\bTOTAL\b/,/DESCUENTO|AHORRO|ITEMS|ARTICULOS|SUB ?TOTAL|GRAVAD|INAFECT|EXONER/);
+  /* detracción */
+  if(/DETRACCION/.test(T)){const mm=T.match(/MONTO (DE LA )?DETRACCION\s*:?\s*S?\/?\s*([\d,]+\.\d{2})/),pp=T.match(/PORCENTAJE (DE )?DETRACCION\s*:?\s*(\d+(?:\.\d+)?)|DETRACCION\s*(\d{1,2})\s*%/),bs=T.match(/BIEN O SERVICIO\s*:?\s*(\d{3})/);
+    d.detr={monto:mm?montoTxt(mm[2]):0,pct:pp?+(pp[2]||pp[3]):0,cod:bs?bs[1]:""}}
+  /* descripción: líneas entre el título «Descripción» y el bloque de totales */
+  const iD=U.findIndex(u=>/DESCRIPCION|DESCRIP\b|DETALLE/.test(u)),iT=U.findIndex((u,i)=>i>iD&&/SUB ?TOTAL|OP\.? ?GRAV|VALOR VENTA|^TOTAL|IMPORTE TOTAL|EXONERADO/.test(u));
+  if(iD>=0){d.desc=L.slice(iD+1,iT>iD?iT:iD+4).map(x=>x.replace(/\[[\d.,]+\]/g,"").replace(/\b\d+[.,]\d+\b/g,"").replace(/\b(UNIDAD|UNIDADES|KILOGRAMO|KG|NIU|ZZ|GAL)\b/gi,"").replace(/\s+/g," ").trim()).filter(x=>x.length>2).slice(0,3).join(" · ").slice(0,120)}
+  /* cuadrar: base + IGV + no gravado = total */
+  const ng=r2c(d.exonerado+d.inafecto);
+  if(isNaN(d.igv)&&!isNaN(d.base)&&!isNaN(d.total))d.igv=r2c(d.total-d.base-ng-d.icbper);
+  if(isNaN(d.base)&&!isNaN(d.igv)&&!isNaN(d.total))d.base=r2c(d.total-d.igv-ng-d.icbper);
+  if(!isNaN(d.base)&&!isNaN(d.igv)&&!isNaN(d.total)&&Math.abs(d.base+d.igv+ng+d.icbper-d.total)>0.05&&!d.igv&&Math.abs(d.base-d.total)<0.05&&!ng){d.exonerado=d.base;d.base=0}
+  if(d.serie&&/^[FBE]/.test(d.serie)&&/\d/.test(d.serie.slice(1)))d.serie=d.serie[0]+d.serie.slice(1).replace(/O/g,"0").replace(/[IL]/g,"1");
+  return d;
+}
+/* QR de la representación impresa: RUC|TIPO|SERIE|NÚMERO|IGV|TOTAL|FECHA|TIPO DOC|NÚMERO DOC|… */
+function parseQrCpe(s){
+  const p=String(s||"").split("|").map(x=>x.trim());if(p.length<7||!/^\d{11}$/.test(p[0])||!/^\d{2}$/.test(p[1])||!/^[A-Z0-9]{4}$/i.test(p[2])||!/^\d{1,8}$/.test(p[3]))return null;
+  const igv=montoTxt(p[4]),total=montoTxt(p[5]);
+  return {emisorRuc:p[0],tipo:p[1],serie:p[2].toUpperCase(),numero:String(+p[3]),igv:isNaN(igv)?0:igv,total:isNaN(total)?NaN:total,fecha:fechaCpe(p[6]),receptorTipoDoc:p[7]||"",receptorDoc:p[8]||""};
+}
+/* XML UBL 2.1 de SUNAT (factura, boleta, nota de crédito o débito) */
+function parseXmlCpe(texto){
+  const doc=new DOMParser().parseFromString(texto,"application/xml");if(doc.getElementsByTagName("parsererror").length)throw new Error("XML mal formado");
+  const raiz=doc.documentElement,tag=raiz.localName;if(!/^(Invoice|CreditNote|DebitNote)$/.test(tag))return null;
+  const kids=(el,n)=>[...el.children].filter(x=>x.localName===n);
+  const uno=(el,...ruta)=>{let x=el;for(const n of ruta){if(!x)return null;x=kids(x,n)[0]||null}return x};
+  const tx=(el,...ruta)=>{const x=uno(el,...ruta);return x?x.textContent.trim():""};
+  const parte=n=>{const p=uno(raiz,n,"Party");if(!p)return {};const id=uno(p,"PartyIdentification","ID");return {doc:id?id.textContent.trim():"",tipoDoc:id?(id.getAttribute("schemeID")||""):"",nombre:tx(p,"PartyLegalEntity","RegistrationName")||tx(p,"PartyName","Name")}};
+  const emi=parte("AccountingSupplierParty"),rec=parte("AccountingCustomerParty");
+  const [serie,numero]=tx(raiz,"ID").split("-");
+  const d={tipo:tag==="CreditNote"?"07":tag==="DebitNote"?"08":(tx(raiz,"InvoiceTypeCode")||"01"),serie:(serie||"").toUpperCase(),numero:String(+numero||numero||""),fecha:fechaCpe(tx(raiz,"IssueDate")),fvenc:fechaCpe(tx(raiz,"DueDate")||tx(raiz,"PaymentMeans","PaymentDueDate")),
+    emisorRuc:emi.doc,emisorNombre:emi.nombre,receptorDoc:rec.doc,receptorTipoDoc:rec.tipoDoc,receptorNombre:rec.nombre,moneda:(tx(raiz,"DocumentCurrencyCode")||"PEN").toUpperCase(),
+    base:0,igv:0,exonerado:0,inafecto:0,icbper:0,isc:0,otros:0,total:NaN,desc:"",ref:null,detr:null,tc:0};
+  const tt=kids(raiz,"TaxTotal")[0];
+  if(tt)for(const st of kids(tt,"TaxSubtotal")){const id=tx(st,"TaxCategory","TaxScheme","ID"),base=+tx(st,"TaxableAmount")||0,imp=+tx(st,"TaxAmount")||0;
+    if(id==="1000"){d.base=r2c(d.base+base);d.igv=r2c(d.igv+imp)}else if(id==="9997")d.exonerado=r2c(d.exonerado+base);else if(id==="9998")d.inafecto=r2c(d.inafecto+base);else if(id==="7152")d.icbper=r2c(d.icbper+imp);else if(id==="2000")d.isc=r2c(d.isc+imp);else if(id==="9999")d.otros=r2c(d.otros+imp)}
+  const mt=uno(raiz,"LegalMonetaryTotal")||uno(raiz,"RequestedMonetaryTotal");if(mt){d.total=+tx(mt,"PayableAmount");if(!tt)d.base=+tx(mt,"LineExtensionAmount")||0}
+  const lineas=[...raiz.children].filter(x=>/^(InvoiceLine|CreditNoteLine|DebitNoteLine)$/.test(x.localName));
+  d.desc=lineas.map(l=>tx(l,"Item","Description")).filter(Boolean).slice(0,3).join(" · ").slice(0,120);
+  const br=uno(raiz,"BillingReference","InvoiceDocumentReference");if(br){const [s2,n2]=tx(br,"ID").split("-");d.ref={tipo:tx(br,"DocumentTypeCode")||(/^B/.test(s2||"")?"03":"01"),serie:(s2||"").toUpperCase(),numero:String(+n2||n2||""),fecha:fechaCpe(tx(br,"IssueDate"))}}
+  for(const pt of kids(raiz,"PaymentTerms")){if(/detrac/i.test(tx(pt,"ID"))){d.detr={cod:tx(pt,"PaymentMeansID"),pct:+tx(pt,"PaymentPercent")||0,monto:+tx(pt,"Amount")||0}}}
+  return d;
+}
+
+/* ---------- 6. Cargar comprobantes: PDF, XML, imágenes, ZIP, SIRE y registros de facturadoras ----------
+   Todo se lee en el navegador; los archivos no se envían a ningún servicio (a SUNAT solo va la consulta de validez). */
+const LIB_URL={pdf:"https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js",pdfWorker:"https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js",
+  qr:"https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js",ocr:"https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js",
+  ocrWorker:"https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/worker.min.js",ocrCore:"https://cdn.jsdelivr.net/npm/tesseract.js-core@5.1.1",ocrLang:"https://cdn.jsdelivr.net/npm/@tesseract.js-data/spa/4.0.0_best_int"};
+const _libs={};
+function cargarLib(clave,global){
+  if(window[global])return Promise.resolve(window[global]);if(_libs[clave])return _libs[clave];
+  _libs[clave]=new Promise((ok,ko)=>{const s=document.createElement("script");s.src=LIB_URL[clave];s.async=true;const t=setTimeout(()=>{delete _libs[clave];ko(new Error("tiempo agotado"))},45000);
+    s.onload=()=>{clearTimeout(t);window[global]?ok(window[global]):(delete _libs[clave],ko(new Error("no disponible")))};s.onerror=()=>{clearTimeout(t);delete _libs[clave];ko(new Error("no se pudo descargar"))};document.head.appendChild(s)});
+  return _libs[clave];
+}
+async function lineasDePdf(buf){
+  const pdfjs=await cargarLib("pdf","pdfjsLib");pdfjs.GlobalWorkerOptions.workerSrc=LIB_URL.pdfWorker;
+  const doc=await pdfjs.getDocument({data:buf,isEvalSupported:false}).promise;const out=[];
+  for(let p=1;p<=Math.min(doc.numPages,3);p++){
+    const tc=await (await doc.getPage(p)).getTextContent();
+    const items=tc.items.filter(i=>i.str&&i.str.trim()).map(i=>({s:i.str,x:i.transform[4],y:i.transform[5],w:i.width||0})).sort((a,b)=>b.y-a.y||a.x-b.x);
+    const filas=[];for(const it of items){const f=filas.find(r=>Math.abs(r.y-it.y)<=2.5);if(f)f.it.push(it);else filas.push({y:it.y,it:[it]})}
+    filas.sort((a,b)=>b.y-a.y);
+    for(const f of filas){f.it.sort((a,b)=>a.x-b.x);let t="",fin=null;for(const i of f.it){if(fin!=null){const g=i.x-fin;t+=g>12?"   ":g>1.5?" ":""}t+=i.s;fin=i.x+i.w}out.push(t)}
+  }
+  return out;
+}
+/* imagen: primero el código QR (datos exactos); si no se puede leer, el texto (OCR) */
+function contrasteImg(d,umbral){
+  const n=d.length/4,lum=new Uint8ClampedArray(n);for(let i=0;i<n;i++)lum[i]=(d[4*i]*299+d[4*i+1]*587+d[4*i+2]*114)/1000;
+  const h=new Array(256).fill(0);for(const v of lum)h[v]++;let a=0,b=255,c=0;for(;a<255&&(c+=h[a])<n*0.02;a++);c=0;for(;b>0&&(c+=h[b])<n*0.02;b--);
+  const out=new Uint8ClampedArray(d.length);
+  for(let i=0;i<n;i++){let v=(lum[i]-a)*255/Math.max(1,b-a);v=v<0?0:v>255?255:v;if(umbral)v=v<128?0:255;out[4*i]=out[4*i+1]=out[4*i+2]=v;out[4*i+3]=255}
+  return out;
+}
+function lienzo(img,top,alto,ancho){const sh=Math.round(img.height*alto),sy=Math.round(img.height*top),esc=ancho/img.width,c=document.createElement("canvas");c.width=ancho;c.height=Math.max(1,Math.round(sh*esc));const x=c.getContext("2d",{willReadFrequently:true});x.drawImage(img,0,sy,img.width,sh,0,0,c.width,c.height);return c}
+async function leerQr(img){
+  const jsQR=await cargarLib("qr","jsQR");
+  const intentos=[{top:0,h:1,w:1000}];for(const win of [0.2,0.28,0.36])for(let top=0.25;top<=1-win+0.001;top+=win/3)for(const w of [900,1300])intentos.push({top,h:win,w});
+  for(const t of intentos)for(const modo of ["norm","thr"]){
+    const c=lienzo(img,t.top,t.h,Math.min(t.w,Math.max(400,img.width*2)));const x=c.getContext("2d");const id=x.getImageData(0,0,c.width,c.height);
+    const r=jsQR(contrasteImg(id.data,modo==="thr"),c.width,c.height,{inversionAttempts:"dontInvert"});
+    if(r&&r.data){const q0=parseQrCpe(r.data);if(q0)return q0}
+  }
+  return null;
+}
+let _ocr=null;
+async function ocrWorker(){if(_ocr)return _ocr;const T=await cargarLib("ocr","Tesseract");_ocr=await T.createWorker("spa",1,{workerPath:LIB_URL.ocrWorker,corePath:LIB_URL.ocrCore,langPath:LIB_URL.ocrLang,gzip:true});return _ocr}
+async function leerOcr(img){
+  const w=await ocrWorker();const pre=c=>{const x=c.getContext("2d");const id=x.getImageData(0,0,c.width,c.height);id.data.set(contrasteImg(id.data,false));x.putImageData(id,0,0);return c};
+  const a=(await w.recognize(pre(lienzo(img,0,1,1000)))).data.text,b=(await w.recognize(pre(lienzo(img,0,0.22,1800)))).data.text;
+  return (a+"\n"+b).split(/\r?\n/);
+}
+/* comprobante leído → documento de la página */
+let _docSeq=0;
+function docNuevo(o){
+  const d={id:"D"+(++_docSeq),archivo:"",fuente:"",tipo:"",serie:"",numero:"",fecha:"",fvenc:"",emisorRuc:"",emisorNombre:"",receptorDoc:"",receptorTipoDoc:"",receptorNombre:"",moneda:"PEN",tc:0,
+    base:0,igv:0,exonerado:0,inafecto:0,icbper:0,isc:0,otros:0,total:0,desc:"",ref:null,detr:null,anulado:false,...o};
+  for(const k of ["base","igv","exonerado","inafecto","icbper","isc","otros","total"])d[k]=isNaN(+d[k])?0:r2c(+d[k]);
+  d.serie=String(d.serie||"").toUpperCase().replace(/\s+/g,"");d.numero=String(d.numero||"").replace(/^0+(?=\d)/,"");d.tipo=rcTipo(d.tipo);
+  return d;
+}
+function revisarDoc(d,libro,ruc){
+  const p=[];
+  if(!d.tipo)p.push("Falta el tipo de comprobante");if(!d.serie||!d.numero)p.push("Falta la serie o el número");if(!d.fecha)p.push("Falta la fecha de emisión");
+  if(!d.total)p.push("Falta el importe total");
+  if(d.dudaNumero&&d.dudaNumero.length>1)p.push(`El número no se lee claro en la foto (${d.dudaNumero.slice(0,3).join(" o ")}): confírmalo`);
+  const ng=r2c(d.exonerado+d.inafecto+d.icbper+d.isc+d.otros);if(d.total&&Math.abs(r2c(d.base+d.igv+ng)-d.total)>0.05)p.push(`Base + IGV + no gravado (${money(d.base+d.igv+ng)}) no suma el total (${money(d.total)})`);
+  if(d.base&&d.igv&&Math.abs(d.igv-d.base*0.18)>Math.max(0.1,d.base*0.005)&&Math.abs(d.igv-d.base*0.10)>Math.max(0.1,d.base*0.005))p.push(`El IGV (${money(d.igv)}) no es el 18 % ni el 10 % de la base`);
+  const emi=libro==="compras"?d.emisorRuc:ruc,otro=libro==="compras"?d.receptorDoc:d.emisorRuc;
+  if(libro==="compras"){if(!rucOk(d.emisorRuc))p.push("Falta el RUC del proveedor (o no es válido)");if(ruc&&d.receptorDoc&&d.receptorDoc!==ruc)p.push(`El comprobante está a nombre de otro RUC (${d.receptorDoc}), no de la empresa`)}
+  else{if(ruc&&d.emisorRuc&&d.emisorRuc!==ruc)p.push(`Lo emitió otro RUC (${d.emisorRuc}): no es una venta de la empresa`);if(!d.receptorDoc&&d.tipo==="01")p.push("Falta el RUC del cliente")}
+  d.problemas=p;d.emisor=emi;d.otro=otro;return d;
+}
+async function leerUnArchivo(nombre,blob,libro){
+  const ext=(nombre.split(".").pop()||"").toLowerCase();
+  if(ext==="zip"){const zip=await JSZip.loadAsync(await blob.arrayBuffer());const out=[];for(const f of Object.values(zip.files)){if(f.dir||/^__MACOSX|\/\./.test(f.name))continue;const b=await f.async("blob");out.push(...await leerUnArchivo(f.name.split("/").pop(),b,libro))}return out}
+  if(ext==="xml"){const d0=parseXmlCpe(await blob.text());if(!d0)return [{archivo:nombre,omitido:"no es una factura, boleta ni nota (puede ser la constancia de SUNAT)"}];return [docNuevo({...d0,archivo:nombre,fuente:"xml",confianza:"exacto"})]}
+  if(ext==="pdf"){const L=await lineasDePdf(await blob.arrayBuffer());const d0=parseTextoCpe(L);if(!d0.serie&&!d0.emisorRuc)return [{archivo:nombre,omitido:L.length?"no parece un comprobante (no tiene serie, número ni RUC)":"es una imagen escaneada sin texto: súbela como foto (JPG o PNG)"}];return [docNuevo({...d0,archivo:nombre,fuente:"pdf",confianza:"leido"})]}
+  if(/^(jpe?g|png|webp|bmp)$/.test(ext)){
+    const img=await createImageBitmap(blob);let qr=null;try{qr=await leerQr(img)}catch(e){qr=null}
+    let t=null;try{t=parseTextoCpe(await leerOcr(img))}catch(e){t=null}
+    if(!qr&&!t)return [{archivo:nombre,omitido:"no se pudo leer la imagen"}];
+    const d0={...(t||{}),...(qr||{})};
+    if(qr){const ex=t?t.exonerado||0:0,ia=t?t.inafecto||0:0,cuadraOcr=t&&!isNaN(t.base)&&Math.abs((t.base||0)+qr.igv+ex+ia-qr.total)<0.06;
+      if(cuadraOcr){d0.base=t.base;d0.exonerado=ex;d0.inafecto=ia}else if(qr.igv>0){d0.base=r2c(qr.total-qr.igv);d0.exonerado=0;d0.inafecto=0}else{d0.base=0;d0.inafecto=0;d0.exonerado=qr.total}}
+    return [docNuevo({...d0,archivo:nombre,fuente:qr?"qr":"ocr",confianza:qr?"exacto":"revisar"})];
+  }
+  if(/^(xlsx|xls|csv|txt)$/.test(ext)){
+    let wb;if(ext==="csv"||ext==="txt"){let tx=await blob.text();if(tx.includes("�"))tx=new TextDecoder("windows-1252").decode(await blob.arrayBuffer());wb=XLSX.read(tx.replace(/^﻿/,""),{type:"string",raw:true})}
+    else wb=XLSX.read(new Uint8Array(await blob.arrayBuffer()),{type:"array",cellDates:true});
+    return leerRegistroDocs(wb,nombre,libro);
+  }
+  return [{archivo:nombre,omitido:"formato no reconocido (sube PDF, XML, JPG, PNG, ZIP, Excel o CSV)"}];
+}
+/* registros: SIRE (propuesta de compras o ventas) y reportes de facturadoras */
+const REG_CAMPOS=[["fecha","Fecha de emisión",true],["tipo","Tipo de comprobante",false],["serie","Serie (o serie-número juntos)",true],["numero","Número (si va en otra columna)",true],["docTipo","Tipo de documento del cliente/proveedor",false],["doc","RUC o DNI del cliente/proveedor",false],["nombre","Razón social",false],
+  ["moneda","Moneda",false],["tc","Tipo de cambio",false],["base","Base imponible (gravada)",false],["igv","IGV",false],["exonerado","Exonerado",false],["inafecto","Inafecto",false],["icbper","ICBPER",false],["total","Importe total",true],["estado","Estado (anulado)",false],["desc","Descripción",false],
+  ["fref","Fecha del comprobante que modifica",false],["tref","Tipo del comprobante que modifica",false],["sref","Serie del comprobante que modifica",false],["nref","Número del comprobante que modifica",false]];
+const REG_SIN={fecha:/^(FECHA DE EMISION|FECHA EMISION|F\. ?EMISION|FEC\.? ?EMISION|FECHA)$/,tipo:/^(TIPO CP\/DOC\.?|TIPO DE COMPROBANTE|TIPO COMPROBANTE|TIPO CP|TIPO DOC(UMENTO)?|COD\.? ?TIPO|TIPO)$/,serie:/^(SERIE DEL CDP|SERIE|SERIE CP)$/,
+  numero:/^(NRO CP O DOC\.? NRO INICIAL \(RANGO\)|NUMERO|NRO\.?|N°|NRO CP|NUMERO CP|CORRELATIVO|NUMERO DE COMPROBANTE)$/,docTipo:/^(TIPO DOC IDENTIDAD|TIPO DOC\.? CLIENTE|TIPO DE DOCUMENTO DE IDENTIDAD|TIPO DOC\.? IDENT\.?)$/,
+  doc:/^(NRO DOC IDENTIDAD|NUMERO DOC(UMENTO)? IDENTIDAD|RUC CLIENTE|DOC\.? CLIENTE|RUC\/DNI|NRO\.? DOC(UMENTO)?|RUC O DNI|NUMERO DE DOCUMENTO|DOCUMENTO CLIENTE|RUC PROVEEDOR)$/,
+  nombre:/^(APELLIDOS NOMBRES\/ ?RAZON +SOCIAL|RAZON SOCIAL|CLIENTE|DENOMINACION|NOMBRE O RAZON SOCIAL|NOMBRE|PROVEEDOR|APELLIDOS Y NOMBRES)$/,moneda:/^(MONEDA|COD\.? MONEDA)$/,tc:/^(TIPO( DE)? CAMBIO|T\.? ?C\.?)$/,
+  base:/^(BI GRAVADA|BI GRAVADO DG|BASE IMPONIBLE|OP\.? GRAVADA|GRAVADO|GRAVADA|VALOR VENTA|SUB ?TOTAL|BASE)$/,igv:/^(IGV \/ IPM|IGV \/ IPM DG|IGV|I\.G\.V\.?)$/,exonerado:/^(MTO EXONERADO|EXONERADO|OP\.? EXONERADA)$/,inafecto:/^(MTO INAFECTO|INAFECTO|OP\.? INAFECTA|VALOR ADQ\.? NG)$/,
+  icbper:/^ICBPER$/,total:/^(TOTAL CP|IMPORTE TOTAL|TOTAL|MONTO TOTAL|TOTAL A PAGAR)$/,estado:/^(ESTADO|EST\.? COMP\.?|SITUACION|ESTADO SUNAT)$/,desc:/^(DESCRIPCION|DETALLE|PRODUCTO|CONCEPTO|GLOSA)$/,
+  fref:/^FECHA EMISION DOC MODIFICADO$/,tref:/^TIPO CP MODIFICADO$/,sref:/^SERIE CP MODIFICADO$/,nref:/^NRO CP MODIFICADO$/};
+function leerRegistroDocs(wb,nombre,libro,mapaForzado){
+  const ruc=CTX.ruc;const out=[];
+  for(const n of wb.SheetNames){
+    if(mapaForzado&&mapaForzado._hoja!=null&&n!==mapaForzado._hoja)continue;
+    const aoa=XLSX.utils.sheet_to_json(wb.Sheets[n],{header:1,raw:true,defval:null});
+    let hr=-1,cols={},mejor=-1,mejorN=0;
+    for(let i=0;i<Math.min(aoa.length,30);i++){const L=(aoa[i]||[]).map(v=>nrm(v));if(L.filter(Boolean).length<4)continue;
+      const nTxt=(aoa[i]||[]).filter(v=>typeof v==="string"&&/[A-Za-zÁÉÍÓÚÑáéíóúñ]/.test(v)&&!/^\s*[A-Z0-9]{4}-\d+\s*$/.test(v)).length;if(nTxt>mejorN&&nTxt>=4){mejor=i;mejorN=nTxt}
+      const c={};for(const [k] of REG_CAMPOS){const j=L.findIndex((t,ix)=>REG_SIN[k].test(t)&&!Object.values(c).includes(ix));if(j>=0)c[k]=j}
+      if(c.fecha!=null&&c.total!=null&&(c.serie!=null||c.numero!=null)){hr=i;cols=c;break}}
+    if(hr<0&&mejor>=0&&!mapaForzado){/* títulos que no reconozco: uso la fila con más textos y pido asignar columnas (o uso un formato guardado) */
+      const cab0=(aoa[mejor]||[]).map(v=>String(v??"").trim()),f0=cab0.map(nrm).filter(Boolean).join("|").slice(0,500);
+      if((FMT_REG.porRuc[ruc]||{})[f0]||aoa.length>mejor+1){hr=mejor;const L=cab0.map(nrm);for(const [k] of REG_CAMPOS){const j=L.findIndex((t,ix)=>t&&REG_SIN[k].test(t)&&!Object.values(cols).includes(ix));if(j>=0)cols[k]=j}}}
+    if(mapaForzado&&mapaForzado._fila!=null){hr=mapaForzado._fila;cols={}}
+    if(hr<0)continue;
+    const cab=(aoa[hr]||[]).map(v=>String(v??"").trim()),firma=cab.map(nrm).filter(Boolean).join("|").slice(0,500);
+    const guardado=((FMT_REG.porRuc[ruc]||{})[firma]||{}).mapa;const mapa=mapaForzado||guardado;
+    if(mapa)for(const [k,v] of Object.entries(mapa)){if(k[0]==="_")continue;const j=cab.indexOf(v);if(j>=0)cols[k]=j;else if(v==="")delete cols[k]}
+    const sire=cab.some(t=>/^CAR SUNAT$/i.test(t));
+    if(sire){/* en la propuesta del SIRE la primera columna es el RUC de la empresa: el cliente/proveedor está en «Nro Doc Identidad» */
+      const L=cab.map(nrm);const nd=L.indexOf("NRO DOC IDENTIDAD");if(nd>=0)cols.doc=nd;const nm=L.lastIndexOf(L.find(t=>/^APELLIDOS NOMBRES\/ ?RAZON +SOCIAL$/.test(t)));if(nm>=0)cols.nombre=nm;
+      const extra=(re)=>L.map((t,i)=>re.test(t)?i:-1).filter(i=>i>=0);cols._baseExtra=extra(/^BI GRAVADO (DGNG|DNG)$/);cols._igvExtra=extra(/^IGV \/ IPM (DGNG|DNG)$/);}
+    const faltan=REG_CAMPOS.filter(([k,,req])=>req&&cols[k]==null&&!(k==="serie"&&cols.numero!=null)&&!(k==="numero"&&cols.serie!=null)).map(([k])=>k);
+    if(faltan.length&&!mapaForzado){out.push({archivo:nombre,omitido:"",mapear:{hoja:n,fila:hr,archivo:nombre,cab,cols,firma,faltan,wb,libro}});continue}
+    const g=(r,k)=>cols[k]!=null?r[cols[k]]:null;const filas=new Map();let nFilas=0;
+    for(let i=hr+1;i<aoa.length;i++){
+      const r=aoa[i]||[];const fecha=fechaTxt(g(r,"fecha"))||fechaCpe(g(r,"fecha"));let serie=String(g(r,"serie")??"").trim().toUpperCase(),numero=String(g(r,"numero")??"").trim();
+      if(!numero&&/-/.test(serie)){[serie,numero]=serie.split("-")}else if(/^[A-Z0-9]{4}\s?-\s?\d+$/.test(numero)&&!serie){[serie,numero]=numero.split("-").map(s=>s.trim())}
+      const total=numVal(g(r,"total"));if(!fecha||!serie||!numero||!/\d/.test(numero))continue;nFilas++;
+      let tipo=String(g(r,"tipo")??"").trim();const tn=nrm(tipo);tipo=/^\d{1,2}$/.test(tipo)?tipo.padStart(2,"0"):/CREDITO/.test(tn)?"07":/DEBITO/.test(tn)?"08":/BOLETA/.test(tn)?"03":/FACTURA/.test(tn)?"01":/^B/.test(serie)?"03":"01";
+      const k=`${tipo}|${serie}|${+numero||numero}`;const prev=filas.get(k);
+      const base=numVal(g(r,"base"))+(cols._baseExtra||[]).reduce((s,j)=>s+numVal(r[j]),0),igv=numVal(g(r,"igv"))+(cols._igvExtra||[]).reduce((s,j)=>s+numVal(r[j]),0);
+      const est=nrm(g(r,"estado"));const mon=nrm(g(r,"moneda"));
+      const doc=String(g(r,"doc")??"").replace(/\.0+$/,"").trim();
+      const x={tipo,serie,numero,fecha,base,igv,exonerado:numVal(g(r,"exonerado")),inafecto:numVal(g(r,"inafecto")),icbper:numVal(g(r,"icbper")),total,moneda:/USD|DOLAR|^US/.test(mon)?"USD":"PEN",tc:numVal(g(r,"tc"))>1.2?numVal(g(r,"tc")):0,
+        desc:String(g(r,"desc")??"").trim(),anulado:/ANUL|BAJA/.test(est),docTipo:String(g(r,"docTipo")??"").trim(),doc,nombre:String(g(r,"nombre")??"").replace(/\s+/g," ").trim(),
+        ref:g(r,"nref")?{tipo:String(g(r,"tref")??"01").padStart(2,"0"),serie:String(g(r,"sref")??"").trim(),numero:String(g(r,"nref")??"").trim(),fecha:fechaTxt(g(r,"fref"))||""}:null};
+      if(prev){for(const c of ["base","igv","exonerado","inafecto","icbper","total"])prev[c]=r2c(prev[c]+x[c]);if(x.desc&&!prev.desc.includes(x.desc))prev.desc=(prev.desc+" · "+x.desc).slice(0,120)}
+      else filas.set(k,x);
+    }
+    for(const x of filas.values()){
+      if(Math.abs(x.total)<0.005&&!x.anulado&&Math.abs(x.base)+Math.abs(x.igv)<0.005)x.anulado=true;
+      const neg=x.tipo==="07"||x.total<0;for(const c of ["base","igv","exonerado","inafecto","icbper","total"])x[c]=Math.abs(x[c]);
+      const o=libro==="compras"?{emisorRuc:x.doc,emisorNombre:x.nombre,receptorDoc:ruc}:{emisorRuc:ruc,receptorDoc:x.doc,receptorTipoDoc:x.docTipo,receptorNombre:x.nombre};
+      out.push(docNuevo({...x,...o,archivo:nombre,fuente:sire?"sire":"registro",confianza:"exacto",negativo:neg,filasAgrupadas:nFilas>filas.size}));
+    }
+    if(filas.size)break;
+  }
+  if(!out.length)out.push({archivo:nombre,omitido:"no encontré la fila de títulos (fecha, serie, número e importe total)"});
+  return out;
+}
+/* lee varios archivos y los agrega a la lista de la pestaña */
+async function cargarComprobantes(files,libro){
+  const ruc=CTX.ruc;if(!/^\d{11}$/.test(ruc)){aviso("Elige primero la empresa en la barra de arriba");return}
+  const C=CON.docs[libro]||(CON.docs[libro]={ruc,lista:[],omitidos:[],mapear:null});if(C.ruc!==ruc){C.ruc=ruc;C.lista=[];C.omitidos=[]}
+  CON.leyendo={libro,hechos:0,total:files.length};renderConcar();
+  for(const f of files){
+    try{const r=await leerUnArchivo(f.name,f,libro);for(const x of r){if(x.mapear){C.mapear=x.mapear;continue}if(x.omitido!=null){C.omitidos.push(x);continue}
+      const dup=C.lista.find(y=>y.tipo===x.tipo&&y.serie===x.serie&&y.numero===x.numero&&(libro==="ventas"||y.emisorRuc===x.emisorRuc));
+      if(dup){if(rangoFuente(x.fuente)>rangoFuente(dup.fuente))Object.assign(dup,{...x,id:dup.id});else C.omitidos.push({archivo:x.archivo,omitido:`repetido: ${x.serie}-${x.numero} ya está cargado (${dup.archivo})`});continue}
+      C.lista.push(x)}}
+    catch(err){C.omitidos.push({archivo:f.name,omitido:"no se pudo leer: "+(err.message||err)})}
+    CON.leyendo.hechos++;renderConcar();
+  }
+  CON.leyendo=null;
+  completarNombres(C,libro);
+  for(const d of C.lista)revisarDoc(d,libro,ruc);
+  const per=modaPeriodo(C.lista);if(per)C.periodo=per;
+  aviso(`${C.lista.length} comprobante(s) listos${C.omitidos.length?` · ${C.omitidos.length} archivo(s) sin leer`:""}${C.mapear?" · falta asignar columnas del registro":""}`);
+  renderConcar();
+}
+const rangoFuente=f=>({xml:5,sire:4,registro:4,qr:3,pdf:2,ocr:1})[f]||0;
+function modaPeriodo(lista){const c={};for(const d of lista){const p=mesDe(d.fecha);if(p)c[p]=(c[p]||0)+1}return Object.entries(c).sort((a,b)=>b[1]-a[1])[0]?.[0]||""}
+/* nombre del proveedor o cliente que falta (OCR): desde los registros cargados y las consultas guardadas */
+function completarNombres(C,libro){
+  const nom={};
+  for(const f of (RC.excel?RC.excel.filas:[]))if(f.doc&&f.nombre)nom[String(f.doc).replace(/\D/g,"")]=f.nombre;
+  for(const f of VAL.libros.ventas||[])if(f.doc&&f.nombre)nom[f.doc]=f.nombre;
+  for(const d of C.lista){const k=libro==="compras"?d.emisorRuc:d.receptorDoc;if(k&&(d.emisorNombre||d.receptorNombre))nom[k]=nom[k]||(libro==="compras"?d.emisorNombre:d.receptorNombre)}
+  for(const d of C.lista){if(libro==="compras"&&(!d.emisorNombre||d.confianza!=="exacto")&&nom[d.emisorRuc])d.emisorNombre=nom[d.emisorRuc];if(libro==="ventas"&&!d.receptorNombre&&nom[d.receptorDoc])d.receptorNombre=nom[d.receptorDoc]}
+}
+async function aplicarMapeo(libro){
+  const C=CON.docs[libro];const M=C&&C.mapear;if(!M)return;
+  const mapa={};qa("#cpeMapeo [data-map]").forEach(s=>{mapa[s.dataset.map]=s.value});
+  const faltan=REG_CAMPOS.filter(([k,,req])=>req&&!mapa[k]&&!(k==="serie"&&mapa.numero)&&!(k==="numero"&&mapa.serie));if(faltan.length){aviso(`Falta elegir: ${faltan.map(f=>f[1]).join(", ")}`);return}
+  if(DB.v9sql&&q("#cpeMapeoGuardar").checked){const {error}=await sb.from("formatos_registro").upsert([{ruc_empresa:C.ruc,firma:M.firma,nombre:M.hoja,mapa}],{onConflict:"ruc_empresa,firma"});if(!error)(FMT_REG.porRuc[C.ruc]=FMT_REG.porRuc[C.ruc]||{})[M.firma]={nombre:M.hoja,mapa};else aviso(mensajeError(error))}
+  const docs=leerRegistroDocs(M.wb,M.archivo||M.hoja,libro,{...mapa,_hoja:M.hoja,_fila:M.fila}).filter(x=>!x.omitido&&!x.mapear);C.mapear=null;C.lista.push(...docs);completarNombres(C,libro);for(const d of C.lista)revisarDoc(d,libro,C.ruc);
+  const per=modaPeriodo(C.lista);if(per)C.periodo=per;aviso(`${docs.length} comprobante(s) leídos del registro`);renderConcar();
+}
+
+/* ---------- 7. Comprobantes para los asientos: archivos cargados o validación de ventas/compras ---------- */
+const tdocIdent=d=>{const x=String(d||"").replace(/\D/g,"");return x.length===11?"6":x.length===8?"1":"0"};
+function docsDe(libro){
+  const C=CON.docs[libro];
+  if(C&&C.lista.length&&CON.origen[libro]!=="validacion")return {fuente:"archivos",ruc:C.ruc,periodo:C.periodo||CTX.periodo,filas:C.lista.filter(d=>!d.anulado).map(d=>{
+    const v=libro==="ventas";return {clave:d.id,tipo:d.tipo,serie:d.serie,numero:d.numero,fecha:d.fecha,fvenc:d.fvenc,docTipo:v?(d.receptorTipoDoc||tdocIdent(d.receptorDoc)):"6",doc:v?d.receptorDoc:d.emisorRuc,
+      nombre:v?d.receptorNombre:d.emisorNombre,moneda:d.moneda,tc:d.tc,base:d.base,igv:d.igv,nograv:r2c(d.exonerado+d.inafecto+d.isc+d.otros),icbper:d.icbper,total:d.total,desc:d.desc,ref:d.ref,detr:d.detr}})};
+  /* desde Validación de Ventas o de Compras (importes del registro en soles) */
+  const conv=(f,clave,v)=>{const tc=+f.tc>1.2?+f.tc:0,div=x=>tc?r2c(x/tc):r2c(x),total=Math.abs(+f.total||0),igv=Math.min(Math.abs(+f.igv||0),total);
+    return {clave,tipo:rcTipo(f.tipo),serie:rcSerie(f.serie),numero:f.numeroOrig||f.numero,fecha:f.fecha,fvenc:f.fvenc&&/^\d{2}\/\d{2}\/\d{4}$/.test(f.fvenc)?f.fvenc:"",docTipo:f.docTipo||tdocIdent(f.doc),doc:String(f.doc||"").replace(/\.0+$/,"").trim(),nombre:f.nombre||"",
+      moneda:tc?"USD":"PEN",tc,base:igv?div(total-igv):0,igv:div(igv),nograv:igv?0:div(total),icbper:0,total:div(total),desc:"",ref:f.fref||f.nref?{tipo:"01",serie:String(f.nref||"").split("-")[0],numero:String(f.nref||"").split("-").pop(),fecha:f.fref||""}:null,detr:null}};
+  /* si ya empezaste a subir comprobantes de otra empresa, no mezclo con la validación de otra */
+  const rv=libro==="ventas"?VAL.ruc:rcEmpresaRuc();
+  if(C&&C.ruc&&rv&&C.ruc!==rv)return {fuente:"archivos",ruc:C.ruc,periodo:C.periodo||CTX.periodo,filas:[]};
+  if(libro==="ventas")return {fuente:"validacion",ruc:VAL.ruc,periodo:VAL.periodo,filas:(VAL.libros.ventas||[]).map(f=>conv(f,`${f.fila}`,true))};
+  return {fuente:"validacion",ruc:rcEmpresaRuc(),periodo:rcPeriodo(),filas:(RC.excel?RC.excel.filas:[]).map(f=>conv(f,`${f.fila}`,false))};
+}
+function concarEmpresa(){
+  const t=CON.tab;
+  if(t==="ventas"||t==="compras"){const D=docsDe(t);return {ruc:D.ruc||CTX.ruc,periodo:D.periodo||CTX.periodo}}
+  if(t==="planilla"){const a=ENGINE&&ENGINE.asientoPlanilla&&ENGINE.asientoPlanilla();return a?{ruc:a.ruc,periodo:a.periodo}:{ruc:CTX.ruc,periodo:CTX.periodo}}
+  return {ruc:CTX.ruc,periodo:CTX.periodo};
+}
+const necesitaCCLinea=(ruc,cuenta,cc)=>{const x=cuentaPlan(ruc,cuenta);return x?x.pide_cc:/^[69]/.test(cuenta)&&!!cc};
+function asientosVentas(ruc,periodo,usadas,avisos){
+  const D=docsDe("ventas");if(D.ruc!==ruc)return [];
+  const sub=cta(ruc,"general","sub_ventas",usadas);const out=[];let n=CON.num;
+  for(const f of D.filas){
+    if(!f.total){avisos.push(`${f.serie}-${f.numero}: importe 0 (¿anulado?), no genera asiento`);continue}
+    const nc=f.tipo==="07",DH=nc?"H":"D",HD=nc?"D":"H",us=f.moneda==="USD";
+    const g=cuentaDe(ruc,"ventas",f,usadas),cuenta=resolverCuenta(ruc,g.cuenta);
+    const fechaA=mesDe(f.fecha)===periodo?f.fecha:ultimoDia(periodo),num=periodo.slice(4)+String(n++).padStart(4,"0");
+    const comun={sub,num,fecha:fechaA,moneda:us?"US":"MN",tc:us&&f.tc?f.tc:"",tconv:us&&f.tc?"C":"V",glosa:`VENTA ${f.serie}-${f.numero} ${f.nombre||""}`.slice(0,40),tdoc:cta(ruc,"general","tdoc:"+f.tipo,usadas)||"OT",ndoc:`${f.serie}-${String(f.numero).padStart(8,"0")}`,fdoc:f.fecha,fven:f.fvenc||f.fecha,glosad:(f.nombre||"").slice(0,30)};
+    const ref=nc&&f.ref?{tref:cta(ruc,"general","tdoc:"+(f.ref.tipo||"01"),usadas)||"FT",nref:`${f.ref.serie}-${String(f.ref.numero).padStart(8,"0")}`,fref:f.ref.fecha||""}:{};
+    const ing=r2c(f.total-f.igv-f.icbper);
+    out.push({clave:`V|${f.clave}`,docClave:f.clave,doc:`${f.tipo} ${f.serie}-${f.numero}`,nombre:f.nombre,ruc:f.doc,gasto:g,lineas:[
+      lineaC({...comun,...ref,cuenta:resolverCuenta(ruc,cta(ruc,"ventas","cliente",usadas)),anexo:f.doc||"",dh:DH,imp:f.total}),
+      ...(f.igv?[lineaC({...comun,...ref,cuenta:resolverCuenta(ruc,cta(ruc,"ventas","igv",usadas)),dh:HD,imp:f.igv})]:[]),
+      ...(f.icbper?[lineaC({...comun,...ref,cuenta:resolverCuenta(ruc,cta(ruc,"ventas","icbper",usadas)),dh:HD,imp:f.icbper})]:[]),
+      lineaC({...comun,...ref,cuenta,cc:necesitaCCLinea(ruc,cuenta,g.cc)?g.cc:"",dh:HD,imp:ing,tasaigv:f.igv?(Math.abs(f.igv-f.base*0.1)<0.02*Math.max(1,f.base)?10:18):0})]});
+  }
+  return out;
+}
+function asientosCompras(ruc,periodo,usadas,avisos){
+  const D=docsDe("compras");if(D.ruc!==ruc)return [];
+  const sub=cta(ruc,"general","sub_compras",usadas);const out=[];let n=CON.num;
+  for(const f of D.filas){
+    if(!f.total){avisos.push(`${f.serie}-${f.numero}: importe 0, no genera asiento`);continue}
+    if(!f.serie||!f.numero){avisos.push(`${f.clave}: sin serie o número, no genera asiento`);continue}
+    const tipo=rcTipo(f.tipo),nc=tipo==="07",DH=nc?"H":"D",HD=nc?"D":"H",us=f.moneda==="USD";
+    const g=cuentaDe(ruc,"compras",f,usadas),cuenta=resolverCuenta(ruc,g.cuenta);
+    const fechaA=mesDe(f.fecha)===periodo?f.fecha:ultimoDia(periodo),num=periodo.slice(4)+String(n++).padStart(4,"0");
+    const comun={sub,num,fecha:fechaA,moneda:us?"US":"MN",tc:us&&f.tc?f.tc:"",tconv:us&&f.tc?"C":"V",glosa:`COMPRA ${f.serie}-${f.numero} ${f.nombre||""}`.slice(0,40),tdoc:cta(ruc,"general","tdoc:"+tipo,usadas)||"OT",ndoc:`${f.serie}-${String(f.numero).padStart(8,"0")}`,fdoc:f.fecha,fven:f.fvenc||f.fecha,glosad:(f.nombre||"").slice(0,30)};
+    const ref=nc&&f.ref?{tref:cta(ruc,"general","tdoc:"+(f.ref.tipo||"01"),usadas)||"FT",nref:`${f.ref.serie}-${String(f.ref.numero).padStart(8,"0")}`,fref:f.ref.fecha||""}:{};
+    out.push({clave:`C|${f.clave}`,docClave:f.clave,doc:`${tipo} ${f.serie}-${f.numero}`,nombre:f.nombre,ruc:f.doc,gasto:g,lineas:[
+      lineaC({...comun,...ref,cuenta,cc:necesitaCCLinea(ruc,cuenta,g.cc)?g.cc:"",dh:DH,imp:r2c(f.total-f.igv),tasaigv:f.igv?18:0}),
+      ...(f.igv?[lineaC({...comun,...ref,cuenta:resolverCuenta(ruc,cta(ruc,"compras","igv",usadas)),dh:DH,imp:f.igv})]:[]),
+      lineaC({...comun,...ref,cuenta:resolverCuenta(ruc,tipo==="02"?cta(ruc,"compras","honorarios",usadas):cta(ruc,"compras","proveedor",usadas)),anexo:f.doc,dh:HD,imp:f.total})]});
+  }
+  if(D.filas.some(f=>rcTipo(f.tipo)==="02"))avisos.push("Recibos por honorarios: el asiento va por el total; si hubo retención de 4ta, regístrala en CONCAR.");
+  return out;
+}
+function asientosPlanilla(ruc,periodo,usadas,avisos,errores){return asientosPlanillaV92(ruc,periodo,usadas,avisos,errores||[])}
+/* revisión con el plan de cuentas de la empresa (si está cargado) */
+function revisarAsientos(asientos,ruc){
+  const errores=[],avisos=[];const P=planDe(ruc);
+  for(const a of asientos){
+    const d=r2c(a.lineas.filter(l=>l.dh==="D").reduce((s,l)=>s+l.imp,0)),h=r2c(a.lineas.filter(l=>l.dh==="H").reduce((s,l)=>s+l.imp,0));
+    a.debe=d;a.haber=h;a.cuadra=Math.abs(d-h)<0.005;
+    if(!a.cuadra)errores.push(`${a.doc}: no cuadra (debe ${money(d)} · haber ${money(h)})`);
+    for(const l of a.lineas){
+      const c=String(l.cuenta||"");
+      if(!/^\d{2,12}$/.test(c)){errores.push(`${a.doc}: cuenta «${c||"vacía"}» no válida`);continue}
+      if(l.imp<0)errores.push(`${a.doc}: importe negativo en ${c}`);
+      if(P){const x=P.m.get(c);
+        if(!x)errores.push(`La cuenta ${c} no existe en el plan de cuentas de la empresa`);
+        else if(!x.analitica)errores.push(`La cuenta ${c} (${x.nombre}) es de título: elige una cuenta de movimiento`);
+        else{if(x.pide_cc&&!l.cc)errores.push(`La cuenta ${c} (${x.nombre}) pide centro de costo`);if(x.anexo&&!l.anexo)avisos.push(`${a.doc}: la cuenta ${c} pide código de anexo`)}}
+      else if(ANEXO_RE.test(c)&&!l.anexo)avisos.push(`${a.doc}: la cuenta ${c} suele pedir código de anexo`);
+    }
+  }
+  return {errores:[...new Set(errores)],avisos:[...new Set(avisos)]};
+}
+function generarConcar(){
+  const {ruc,periodo}=concarEmpresa();CON.ruc=ruc;CON.periodo=periodo;
+  const usadas=new Set(),avisos=[],errs=[];let asientos=[];
+  if(/^\d{11}$/.test(ruc)&&/^\d{6}$/.test(periodo)){
+    if(CON.tab==="ventas")asientos=asientosVentas(ruc,periodo,usadas,avisos);
+    else if(CON.tab==="compras")asientos=asientosCompras(ruc,periodo,usadas,avisos);
+    else if(CON.tab==="planilla")asientos=asientosPlanilla(ruc,periodo,usadas,avisos,errs);
+    else if(CON.tab==="bancos")asientos=asientosBancos(ruc,periodo,usadas,avisos);
+  }
+  for(const a of asientos)for(const l of a.lineas)l.cuenta=resolverCuenta(ruc,l.cuenta);
+  const rev=revisarAsientos(asientos,ruc);
+  const negativos=errs.filter(e=>typeof e==="object");
+  CON.res={ruc,periodo,asientos,usadas:[...usadas],avisos:[...new Set([...avisos,...rev.avisos])],errores:[...new Set([...errs.filter(e=>typeof e==="string"),...rev.errores])],negativos};
+  if(CON.tab==="compras"&&formatoCompras(ruc)==="masivo")CON.res.masivo=filasMasivoCompras(ruc,periodo,usadas);
+  return CON.res;
+}
+
+/* ---------- 8. Carga masiva de compras de CONCAR (una fila por comprobante) ---------- */
+const MASIVO_COLS=[["sub","SubDiario","Ver T.G. 02","2 Caracteres"],["num","Comprobante","Los dos primeros dígitos son el mes y los otros 4 siguientes un correlativo (MM0001)","6 Caracteres"],["fecha","Fecha de comprobante","Solo Fecha","dd/mm/aaaa"],["fdoc","Fecha de documento","Solo Fecha","dd/mm/aaaa"],
+  ["fven","Fecha de vencimiento o fecha de pago","Solo Fecha","dd/mm/aaaa"],["tdoc","Tipo de Documento","Ver T.G.06 y T.G.53","2 Caracteres"],["ndoc","Número de Documento","Serie-Número","20 Caracteres"],["tident","Tipo de documento de identidad","Sólo 0, 1, 4, 6, 7 y A","1 Caracter"],
+  ["ident","Número de documento de identidad","Ingresar solo anexos.","20 Caracteres"],["nombre","Apellidos y Nombres, denominación o razón social del proveedor","Glosa","40 Caracteres"],["moneda","Moneda","Sólo 'MN' Y 'US'","2 Caracteres"],
+  ["base","Base imponible","Sólo números","2 decimales"],["igv","IGV","Sólo números","2 decimales"],["icbper","ICBPER","Sólo números","2 decimales"],["nograv","Valor de las adquisiciones no gravadas","Sólo números","2 decimales"],["isc","ISC","Sólo números","2 decimales"],
+  ["otros","Otros tributos y cargos","Sólo números","2 decimales"],["total","Importe total","Sólo números","2 decimales"],["dconst","Número de constancia de depósito de detracción","","12 caracteres"],["dfecha","Fecha de emisión de constancia de depósito de detracción","Solo Fecha","dd/mm/aaaa"],
+  ["dimp","Importe detracción","Sólo números","2 decimales"],["dcod","Código detracción","","5 Caracteres"],["tconv","Tipo de Conversión","Solo: 'C'= Especial, 'M'=Compra, 'V'=Venta","1 Caracter"],["tc","Tipo de cambio","Sólo números. Llenar solo si el tipo de cambio es 'C'","3 decimales"],
+  ["fref","Referencia del comprobante de pago que se modifica Fecha","Fecha documento. Llenar solo cuando el tipo de documento es nota de crédito o débito.","dd/mm/aaaa"],["tref","Referencia del comprobante de pago que se modifica Tipo","Tipo de documento. Llenar solo cuando el tipo de documento es nota de crédito o débito.","2 caracteres"],
+  ["sref","Referencia del comprobante de pago que se modifica Serie","Serie de documento. Llenar solo cuando el tipo de documento es nota de crédito o débito.","10 caracteres"],["nref","Referencia del comprobante de pago que se modifica Numero","Número de documento. Llenar solo cuando el tipo de documento es nota de crédito o débito.","20 caracteres"],
+  ["ctapagar","Número de cuenta contable por pagar","T.G. 53 Mantenimiento en parámetros de compras.","8 caracteres"],["ctagasto","Número de cuenta contable de costo o gasto","Ingresar una cuenta de gasto o costo del plan de cuentas y que no sea título.","8 caracteres"],
+  ["cc","Centro de costo","Si Cuenta Contable tiene habilitado C. Costo, Ver T.G. 05","6 caracteres"],["anexoref","Anexo de referencia","Ingresar solo anexos.","20 caracteres"],["tasa","Tasa IGV","Obligatorio para comprobantes de compras, valores validos 0,10,18.","Numérico"]];
+const formatoCompras=ruc=>ctaConf(ruc,"general","formato_compras")||"masivo";
+const llenarCuentasMasivo=ruc=>ctaConf(ruc,"general","masivo_cuentas")!=="N";
+function filasMasivoCompras(ruc,periodo,usadas){
+  const D=docsDe("compras");if(D.ruc!==ruc)return {filas:[],errores:[]};
+  const sub=cta(ruc,"general","sub_compras",usadas),llenar=llenarCuentasMasivo(ruc),filas=[],errores=[];let n=CON.num;
+  const ini=`01/${periodo.slice(4)}/${periodo.slice(0,4)}`;
+  for(const f of D.filas){
+    const tipo=rcTipo(f.tipo),us=f.moneda==="USD";
+    const p=[];if(!f.serie||!f.numero)p.push("sin serie o número");if(!f.fecha)p.push("sin fecha");if(!f.total)p.push("sin importe");
+    if(Math.abs(r2c(f.base+f.igv+f.nograv+f.icbper)-f.total)>0.05)p.push(`base + IGV + no gravado (${money(f.base+f.igv+f.nograv+f.icbper)}) no suma el total (${money(f.total)})`);
+    if(p.length)errores.push(`${tipo} ${f.serie}-${f.numero}: ${p.join(", ")}`);
+    const g=cuentaDe(ruc,"compras",f,usadas),gasto=resolverCuenta(ruc,g.cuenta),pagar=resolverCuenta(ruc,tipo==="02"?cta(ruc,"compras","honorarios",usadas):cta(ruc,"compras","proveedor",usadas));
+    filas.push({clave:f.clave,sub,num:periodo.slice(4)+String(n++).padStart(4,"0"),fecha:mesDe(f.fecha)===periodo?f.fecha:ini,fdoc:f.fecha,fven:f.fvenc||"",tdoc:cta(ruc,"general","tdoc:"+tipo,usadas)||"OT",
+      ndoc:`${f.serie}-${String(f.numero).padStart(8,"0")}`,tident:f.docTipo||"6",ident:f.doc,nombre:(f.nombre||"").slice(0,40),moneda:us?"US":"MN",base:f.base,igv:f.igv,icbper:f.icbper||"",nograv:f.nograv||"",isc:"",otros:"",total:f.total,
+      dconst:"",dfecha:"",dimp:f.detr&&f.detr.monto?f.detr.monto:"",dcod:f.detr&&f.detr.cod?f.detr.cod:"",tconv:us&&f.tc?"C":"V",tc:us&&f.tc?f.tc:"",
+      fref:f.ref?f.ref.fecha||"":"",tref:f.ref?(cta(ruc,"general","tdoc:"+(f.ref.tipo||"01"),usadas)||"FT"):"",sref:f.ref?f.ref.serie:"",nref:f.ref?String(f.ref.numero).padStart(8,"0"):"",
+      ctapagar:llenar?pagar:"",ctagasto:llenar?gasto:"",cc:llenar&&necesitaCCLinea(ruc,gasto,g.cc)?g.cc:"",anexoref:"",tasa:f.igv?(Math.abs(f.igv-f.base*0.10)<Math.max(0.05,f.base*0.002)?10:18):0,origen:g.origen});
+    if(llenar){const x=cuentaPlan(ruc,gasto);if(x&&x.pide_cc&&!g.cc)errores.push(`${f.serie}-${f.numero}: la cuenta ${gasto} pide centro de costo`);if(planDe(ruc)&&!x)errores.push(`La cuenta ${gasto} no existe en el plan de cuentas de la empresa`)}
+  }
+  return {filas,errores:[...new Set(errores)]};
+}
+function excelMasivoCompras(){
+  const R=CON.res;const M=R&&R.masivo;if(!M||!M.filas.length){aviso("No hay comprobantes para descargar");return}
+  if(M.errores.length){aviso(`Corrige primero ${M.errores.length} error(es): ${M.errores[0]}`);return}
+  const aoa=[["COMPRAS",...MASIVO_COLS.map(c=>c[1])],["Restricciones",...MASIVO_COLS.map(c=>c[2])],["Tamaño/Formato",...MASIVO_COLS.map(c=>c[3])]];
+  const fechas=new Set(["fecha","fdoc","fven","dfecha","fref"]),nums=new Set(["base","igv","icbper","nograv","isc","otros","total","dimp","tc","tasa"]);
+  for(const f of M.filas)aoa.push([null,...MASIVO_COLS.map(([k])=>{let v=f[k];if(v==null||v==="")return null;
+    if(fechas.has(k)){const iso=isoDe(v);return iso?{t:"n",v:(Date.UTC(+iso.slice(0,4),+iso.slice(5,7)-1,+iso.slice(8,10))-Date.UTC(1899,11,30))/864e5,z:"dd/mm/yyyy"}:v}
+    if(nums.has(k))return +v;if(k==="sub"||k==="tident")return /^\d+$/.test(String(v))?+v:String(v);if(k==="ident")return /^\d{8,11}$/.test(String(v))?+v:String(v);return String(v)})]);
+  const ws=XLSX.utils.aoa_to_sheet(aoa);ws["!cols"]=[{wch:14},...MASIVO_COLS.map(c=>({wch:Math.min(30,Math.max(9,c[1].length*0.6))}))];
+  const wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,ws,"CargaComprasMasivo");
+  const e=DB.empresas.find(x=>x.ruc===R.ruc);
+  descargar(new Blob([XLSX.write(wb,{type:"array",bookType:"xlsx"})],{type:"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"}),`CONCAR_COMPRAS_MASIVO_${nombreArchivo(e?e.nombre:R.ruc)}_${R.periodo}.xlsx`);
+}
+function excelConcarV92(){
+  if(CON.tab==="compras"&&CON.res&&CON.res.masivo){excelMasivoCompras();return}
+  const R=CON.res;if(R&&R.negativos&&R.negativos.length){aviso(`Revisa primero ${R.negativos.length} trabajador(es) con provisiones negativas (o márcalos como revisados)`);return}
+  if(CON.tab==="planilla"&&R&&R.asientos.length){excelConcar(CON.plSub==="bbss"?"BBSS":"PLANILLA");return}
+  excelConcar();
+}
+
+/* ---------- 9. Validar con SUNAT los comprobantes cargados ---------- */
+async function validarDocsSunat(libro){
+  const C=CON.docs[libro];if(!C||!C.lista.length||CON.validandoDocs)return;
+  const lista=C.lista.filter(d=>!d.anulado&&d.serie&&d.numero&&d.fecha&&d.total&&/^(01|03|04|07|08|02)$/.test(d.tipo));
+  if(!lista.length){aviso("No hay comprobantes que SUNAT pueda validar (facturas, boletas, notas o recibos con serie, número, fecha e importe).");return}
+  CON.validandoDocs=true;renderConcar();let hechos=0;
+  try{
+    for(let i=0;i<lista.length;i+=LOTE_SUNAT){
+      const lote=lista.slice(i,i+LOTE_SUNAT);
+      const req=lote.map(d=>{const emi=libro==="compras"?d.emisorRuc:C.ruc,cod=d.tipo==="02"?"R1":d.tipo;const x={id:d.id,numRuc:emi,codComp:cod,numeroSerie:d.serie.slice(0,4),numero:String(+d.numero||d.numero),fechaEmision:d.fecha};if(/^[A-Z]/.test(d.serie))x.monto=d.total.toFixed(2);return x});
+      const r=await llamarSunat({comprobantes:req});
+      for(const x of r.resultados||[]){const d=lote.find(z=>z.id===x.id);if(d){d.sunat={...clasificar(x),estadoCp:x.estadoCp??null,estadoRuc:x.estadoRuc??null,condDomiRuc:x.condDomiRuc??null}}}
+      hechos+=lote.length;CON.progresoDocs=`${hechos} de ${lista.length}`;renderConcar();
+    }
+    const mal=lista.filter(d=>d.sunat&&d.sunat.resultado!=="valido").length;
+    aviso(`Validación con SUNAT: ${lista.length-mal} válido(s)${mal?`, ${mal} con observaciones (revisa los datos leídos)`:""}.`);
+  }catch(err){aviso(err.message)}
+  finally{CON.validandoDocs=false;CON.progresoDocs="";renderConcar()}
+}
+
+/* ---------- 10. Pantalla de Asientos CONCAR ---------- */
+const FUENTE_TXT={xml:["ok","XML"],qr:["ok","QR"],sire:["ok","SIRE"],registro:["ok","Registro"],pdf:["info","PDF"],ocr:["warn","Foto (revisar)"]};
+function renderConcar(){
+  if(!DB.user||!q("#sec-concar"))return;
+  qa("#concarTabs button").forEach(b=>b.setAttribute("aria-selected",String(b.dataset.ctab===CON.tab)));
+  q("#concarV7").hidden=DB.v7;q("#concarV9").hidden=DB.v9sql!==false;
+  const t=CON.tab,vistas={cuentas:"#concarVistaCuentas",plantilla:"#concarVistaPlantilla",plan:"#concarVistaPlan",reglas:"#concarVistaReglas",cc:"#concarVistaCC"};
+  const esAsientos=!vistas[t];q("#concarVistaAsientos").hidden=!esAsientos;for(const [k,s] of Object.entries(vistas))q(s).hidden=t!==k;
+  const {ruc,periodo}=concarEmpresa();const e=DB.empresas.find(x=>x.ruc===ruc);
+  if(DB.v9sql&&/^\d{11}$/.test(ruc)&&!PLAN.porRuc[ruc]&&!PLAN.cargando[ruc])asegurarPlan(ruc).then(c=>{if(c)renderConcar()});
+  q("#concarTitulo").innerHTML=e?`${marca(e)} ${escH(e.nombre)}`:"Asientos para CONCAR";
+  q("#concarSub").textContent=e?`RUC ${ruc} · ${perLabel(periodo)} · ${CON_TABS[t]}`:"Genera el Excel para importar los asientos en CONCAR (Carga de comprobantes desde Excel)";
+  q("#concarCtas").innerHTML=listaCuentasDatalist(ruc);
+  if(t==="cuentas"){renderCuentasCfg(ruc);return}
+  if(t==="plantilla"){renderPlantillaCfg(ruc);return}
+  if(t==="plan"){renderPlanCfg(ruc);return}
+  if(t==="reglas"){renderReglasCfg(ruc);return}
+  if(t==="cc"){renderCCCfg(ruc);return}
+  /* origen de los datos */
+  const org=q("#concarOrigen");q("#concarBancoCarga").hidden=t!=="bancos";
+  q("#concarCpe").hidden=!(t==="ventas"||t==="compras");q("#concarPlanilla").hidden=t!=="planilla";q("#concarFormatoBox").hidden=t!=="compras";
+  if(t==="ventas"||t==="compras"){const D=docsDe(t);const C=CON.docs[t];
+    org.innerHTML=D.fuente==="archivos"?`<b>${D.filas.length}</b> comprobante(s) cargados desde archivos para <b>${escH(e?e.nombre:ruc)}</b> · ${perLabel(periodo)}.`
+      :D.filas.length?`<b>${D.filas.length}</b> ${t==="ventas"?"venta(s)":"compra(s)"} de <b>${escH(e?e.nombre:D.ruc)}</b> · ${perLabel(D.periodo)} · desde «${t==="ventas"?"Validación de Ventas":"Validación de Compras"}». También puedes subir los comprobantes (PDF, XML, fotos, ZIP), la propuesta del SIRE o el registro de la facturadora.`
+      :`Sube los comprobantes (PDF, XML, fotos o un ZIP), la propuesta del SIRE o el registro de la facturadora, o carga el registro en <button class="linkbtn" data-go="${t==="ventas"?"sunat":"compras"}">${t==="ventas"?"Validación de Ventas":"Validación de Compras"}</button>.`;
+    renderCpePanel(t);
+    if(t==="compras"){q("#concarFormato").value=formatoCompras(ruc);q("#concarMasivoCtas").checked=llenarCuentasMasivo(ruc);q("#concarMasivoCtasBox").hidden=formatoCompras(ruc)!=="masivo"}}
+  else if(t==="planilla"){const a=planillaDatos();org.innerHTML=a?`Planilla de <b>${escH(e?e.nombre:a.ruc)}</b> · ${perLabel(a.periodo)} · ${a.trabajadores.length} trabajador(es) · desde «Exportar PLAME».`:`Carga la liquidación en <button class="linkbtn" data-go="exportar">Exportar PLAME</button>.`;renderPlanillaPanel(ruc,a)}
+  else org.innerHTML=CON.bancos?`Extracto <b>${escH(CON.bancos.archivo)}</b> · ${CON.bancos.movs.length} movimiento(s). Se emparejan con las ventas y compras cargadas${CON.pendientes.length?` y ${CON.pendientes.length} comprobante(s) pendientes`:""}.`:"Sube el extracto del banco (Excel o CSV) de la empresa de la barra de arriba.";
+  q("#concarNum").value=t==="planilla"&&CON.plSub==="bbss"?CON.numBbss:CON.num;
+  q("#concarNumEtq").firstChild.textContent=t==="planilla"?(CON.plSub==="bbss"?"Número de comprobante (beneficios sociales)":"Número de comprobante (planilla)"):"Primer número de comprobante";
+  const R=generarConcar();const M=R.masivo;
+  const lineas=R.asientos.reduce((s,a)=>s+a.lineas.length,0),debe=r2c(R.asientos.reduce((s,a)=>s+a.debe,0)),haber=r2c(R.asientos.reduce((s,a)=>s+a.haber,0));
+  const errores=M?M.errores:R.errores;
+  const kpi=(tt,v,s,cl)=>`<div><div class="eyebrow">${tt}</div><div class="v"${cl?` style="color:var(--${cl})"`:""}>${v}</div><div class="s">${s}</div></div>`;
+  q("#concarKpis").innerHTML=M?kpi("Comprobantes",M.filas.length,"una fila por comprobante")+kpi("Importe total",money(M.filas.reduce((s,f)=>s+(+f.total||0),0)),"en la moneda de cada comprobante")+kpi("IGV",money(M.filas.reduce((s,f)=>s+(+f.igv||0),0)),"crédito fiscal")+kpi("Errores",errores.length,errores.length?"corrígelos antes de descargar":"listo para CONCAR",errores.length?"bad":"ok")+kpi("Cuentas sugeridas",R.usadas.length,R.usadas.length?"no configuradas: revísalas":"todas configuradas",R.usadas.length?"warn":"")
+    :kpi("Asientos",R.asientos.length,`${lineas} línea(s)`)+kpi("Debe",money(debe),"en la moneda de cada comprobante")+kpi("Haber",money(haber),R.asientos.every(a=>a.cuadra)?"todos cuadran":"hay asientos que no cuadran",R.asientos.every(a=>a.cuadra)?"ok":"bad")
+    +kpi("Errores",errores.length+R.negativos.length,errores.length+R.negativos.length?"corrígelos antes de descargar":"listo para CONCAR",errores.length+R.negativos.length?"bad":"ok")+kpi("Cuentas sugeridas",R.usadas.length,R.usadas.length?"no configuradas: revísalas":"todas configuradas",R.usadas.length?"warn":"");
+  const al=[];
+  if(errores.length)al.push(`<article class="alerta alerta-bad"><div class="alerta-head"><span class="chip bad">${errores.length}</span><b>Errores: no se puede descargar</b></div><p>${errores.slice(0,10).map(escH).join("<br>")}${errores.length>10?"<br>…":""}</p></article>`);
+  if(R.negativos.length)al.push(`<article class="alerta alerta-bad"><div class="alerta-head"><span class="chip bad">${R.negativos.length}</span><b>Provisiones negativas: revisa antes de descargar</b></div>${R.negativos.map(n=>`<p>${escH(n.txt)}</p><label class="check"><input type="checkbox" data-revisado="${escH(n.doc)}"><span>Revisado: es correcto, generar igual</span></label>`).join("")}</article>`);
+  if(R.usadas.length)al.push(`<article class="alerta alerta-warn"><div class="alerta-head"><span class="chip warn">${R.usadas.length}</span><b>Cuentas sugeridas (no configuradas)</b><button type="button" class="linkbtn" data-ctab="cuentas">Configurar</button></div><p>Se usan cuentas del PCGE como sugerencia${planDe(ruc)?" (adaptadas a tu plan de cuentas)":""}: ${R.usadas.map(k=>`<span class="mono">${escH(k.split("|")[1])}</span>`).join(", ")}. Revísalas en «Cuentas de la empresa».</p></article>`);
+  if(!planDe(ruc)&&DB.v9sql&&/^\d{11}$/.test(ruc))al.push(`<article class="alerta alerta-info"><div class="alerta-head"><b>Sin plan de cuentas</b><button type="button" class="linkbtn" data-ctab="plan">Importar plan</button></div><p>Importa el plan de cuentas de CONCAR de esta empresa: la página usará tus cuentas de movimiento, avisará si una cuenta no existe o es de título y sabrá qué cuentas piden centro de costo o anexo.</p></article>`);
+  if(R.avisos.length)al.push(`<article class="alerta alerta-info"><div class="alerta-head"><span class="chip info">${R.avisos.length}</span><b>Para revisar</b></div><p>${R.avisos.slice(0,8).map(escH).join("<br>")}${R.avisos.length>8?"<br>…":""}</p></article>`);
+  const box=q("#concarAlertas");box.hidden=!al.length;box.innerHTML=al.length?`<div class="alertas-lista">${al.join("")}</div>`:"";
+  q("#concarDescargar").disabled=M?(!M.filas.length||!!errores.length):(!R.asientos.length||!!errores.length||!!R.negativos.length);
+  q("#concarDescargar").textContent=M?"Descargar carga masiva de compras":t==="planilla"?(CON.plSub==="bbss"?"Descargar Excel de beneficios sociales":"Descargar Excel de planilla"):"Descargar Excel para CONCAR";
+  q("#concarPlantillaNota").textContent=M?"Formato «Carga masiva de compras» de CONCAR (una fila por comprobante, desde la fila 4).":plantillaConcar(R.ruc)?"Con la plantilla de CONCAR que subiste.":"Con el formato estándar de CONCAR (columnas desde la B, asientos desde la fila 4). Si tu CONCAR usa otro, sube tu plantilla.";
+  /* tabla */
+  q("#concarTablaTit").textContent=M?"Carga masiva de compras":"Asientos";
+  const tb=q("#concarTabla");const filas=[];let k=0;
+  if(M){q("#concarCab").innerHTML=`<tr><th>N°</th><th>Fecha</th><th>Documento</th><th>Proveedor</th><th class="num">Base</th><th class="num">IGV</th><th class="num">No grav.</th><th class="num">Total</th><th>Cta. pagar</th><th>Cta. gasto</th><th>C. costo</th><th>Tasa</th></tr>`;
+    for(const f of M.filas){if(k++>=400)break;filas.push(`<tr><td class="mono">${escH(f.num)}</td><td class="mono">${escH(f.fecha)}</td><td class="mono">${escH(f.tdoc)} ${escH(f.ndoc)}</td><td class="wrap">${escH(f.nombre)}<div class="note mono">${escH(f.ident)}</div></td><td class="num mono">${money(f.base)}</td><td class="num mono">${money(f.igv)}</td><td class="num mono">${f.nograv?money(f.nograv):""}</td><td class="num mono">${money(f.total)}${f.moneda==="US"?' <span class="note">US$</span>':""}</td><td class="mono">${escH(f.ctapagar)}</td><td class="mono"><input class="c-cta" data-cgasto="C|${escH(f.clave)}" data-ruc="${escH(f.ident||"")}" value="${escH(f.ctagasto)}" list="concarCtas" size="8" title="${escH(f.origen)}"></td><td class="mono">${escH(f.cc)}</td><td class="mono">${f.tasa}</td></tr>`)}}
+  else{q("#concarCab").innerHTML=`<tr><th>Sub-N°</th><th>Fecha</th><th>Cuenta</th><th>Anexo</th><th>C. costo</th><th>D/H</th><th class="num">Importe</th><th>Documento</th><th>Glosa</th></tr>`;
+    for(const a of R.asientos){for(const [i,l] of a.lineas.entries()){if(k++>=400)break;
+      const edit=(t==="compras"&&i===0||t==="ventas"&&i===a.lineas.length-1)&&a.gasto;
+      filas.push(`<tr class="${i===0?"c-ini":""}${a.cuadra?"":" c-mal"}"><td class="mono">${i===0?escH(l.sub+"-"+l.num):""}</td><td class="mono">${escH(l.fecha)}</td><td class="mono">${edit?`<input class="c-cta" data-cgasto="${escH(a.clave)}" data-ruc="${escH(a.ruc||"")}" value="${escH(l.cuenta)}" list="concarCtas" size="8" title="${escH(a.gasto.origen)}">`:escH(l.cuenta)}${cuentaPlan(ruc,l.cuenta)?`<div class="note">${escH(cuentaPlan(ruc,l.cuenta).nombre.slice(0,26))}</div>`:""}</td><td class="mono">${escH(l.anexo)}</td><td class="mono">${escH(l.cc)}</td><td>${l.dh}</td><td class="num mono">${money(l.imp)}${l.moneda==="US"?' <span class="note">US$</span>':""}</td><td class="mono">${escH(l.tdoc)} ${escH(l.ndoc)}</td><td class="wrap">${i===0?escH(l.glosa):`<span class="note">${escH(l.glosad||"")}</span>`}</td></tr>`)}}}
+  tb.innerHTML=filas.length?filas.join(""):`<tr class="empty-row"><td colspan="12">${t==="bancos"&&!CON.bancos?"Sube el extracto del banco.":"No hay asientos para esta empresa y periodo."}</td></tr>`;
+  const total=M?M.filas.length:lineas;q("#concarConteo").textContent=k>400?`Mostrando 400 de ${total} (el Excel las incluye todas).`:"";
+  /* bancos: movimientos */
+  const mb=q("#concarMovs");mb.hidden=t!=="bancos"||!CON.movs||!CON.movs.length;
+  if(!mb.hidden)renderMovsBanco();
+}
+function listaCuentasDatalist(ruc){
+  const P=planDe(ruc);
+  if(P)return P.anal.slice(0,3000).map(c=>`<option value="${c}">${escH((P.m.get(c)||{}).nombre||"")}</option>`).join("");
+  return [...new Set(Object.values(CTA_DEF).flatMap(v=>String(v).split(">")).concat(Object.values(CTA.porRuc[ruc]||{}).map(x=>x.cuenta)).filter(v=>/^\d{2,}$/.test(v)))].sort().map(v=>`<option value="${v}">`).join("");
+}
+function renderMovsBanco(){
+  const pend=CON.movs.filter(m=>m.tipo==="sin"||m.tipo==="varios"||m.tipo==="manual");
+  q("#concarMovsTabla").innerHTML=CON.movs.map(m=>{const ok=m.tipo==="doc"||m.tipo==="regla"||m.tipo==="manual";
+    const docs=m.candidatos&&m.candidatos.length&&m.tipo!=="doc"?`<select data-cmdoc="${m.id}"><option value="">Elegir comprobante…</option>${m.candidatos.map(i=>{const d=m.docs[i];return `<option value="${i}">${escH(d.serie)}-${escH(d.numero)} · ${escH((d.nombre||"").slice(0,28))} · ${money(d.total)}</option>`}).join("")}</select>`:"";
+    return `<tr class="${ok?"":"c-pend"}"><td class="mono">${escH(m.fecha)}</td><td class="wrap">${escH(m.desc)}<div class="note mono">${escH(m.op)}</div></td><td class="num mono">${m.monto<0?money(-m.monto):""}</td><td class="num mono">${m.monto>0?money(m.monto):""}</td>
+      <td>${ok?`<span class="chip ${m.tipo==="doc"?"ok":"info"}">${escH(m.nota)}</span>`:`<span class="chip warn">${escH(m.nota)}</span>`}${docs}</td>
+      <td><input class="c-cta" data-cmcta="${m.id}" value="${escH(m.tipo==="manual"||m.tipo==="regla"?m.cuenta:"")}" placeholder="cuenta" list="concarCtas" size="7"> <input class="c-cta" data-cmanx="${m.id}" value="${escH((CON.manual["B|"+m.id]||{}).anexo||"")}" placeholder="anexo" size="9"></td></tr>`}).join("");
+  q("#concarMovsNota").textContent=`${CON.movs.filter(m=>m.tipo==="doc").length} emparejado(s) con un comprobante, ${CON.movs.filter(m=>m.tipo==="regla").length} por palabra clave, ${pend.filter(m=>m.tipo!=="manual").length} pendiente(s).`;
+}
+/* panel de comprobantes cargados (ventas o compras) */
+function renderCpePanel(libro){
+  const C=CON.docs[libro],L=CON.leyendo&&CON.leyendo.libro===libro?CON.leyendo:null;const tieneVal=libro==="ventas"?VAL.libros.ventas.length>0:!!RC.excel;
+  q("#cpeOrigenBox").hidden=!(C&&C.lista.length&&tieneVal);if(!q("#cpeOrigenBox").hidden)q("#cpeOrigen").value=CON.origen[libro]||"archivos";
+  q("#cpeEstado").innerHTML=L?`<span class="chip info">Leyendo ${L.hechos} de ${L.total} archivo(s)…</span> <span class="note">Las fotos tardan unos segundos (se lee el código QR y el texto).</span>`
+    :C&&(C.lista.length||C.omitidos.length)?`<b>${C.lista.length}</b> comprobante(s) leídos${C.lista.filter(d=>d.anulado).length?` (${C.lista.filter(d=>d.anulado).length} anulado(s), no van a CONCAR)`:""}${C.omitidos.length?` · <span class="chip warn">${C.omitidos.length} sin leer</span>`:""}${C.lista.some(d=>d.filasAgrupadas)?" · filas por producto agrupadas por comprobante":""}`:"";
+  q("#cpeOmitidos").hidden=!(C&&C.omitidos.length);if(!(C&&C.omitidos.length))q("#cpeOmitidos").innerHTML="";if(C&&C.omitidos.length)q("#cpeOmitidos").innerHTML=`<summary>${C.omitidos.length} archivo(s) que no se pudieron leer</summary><ul>${C.omitidos.map(o=>`<li><b>${escH(o.archivo)}</b>: ${escH(o.omitido)}</li>`).join("")}</ul>`;
+  /* asignar columnas de un registro de facturadora */
+  const mp=q("#cpeMapeo");mp.hidden=!(C&&C.mapear);
+  if(C&&C.mapear){const M=C.mapear;mp.innerHTML=`<h3 style="margin:0">Asignar columnas del registro «${escH(M.hoja)}»</h3><p class="note" style="margin:0">No reconocí algunas columnas. Elige cuál columna corresponde a cada dato; los marcados con * son obligatorios. Se recuerda para este formato y esta empresa.</p>
+    <div class="map-grid">${REG_CAMPOS.map(([k,tt,req])=>`<label class="f">${escH(tt)}${req?" *":""}<select data-map="${k}"><option value="">— no tiene —</option>${M.cab.map((h,j)=>h?`<option value="${escH(h)}"${M.cols[k]===j?" selected":""}>${escH(h)}</option>`:"").join("")}</select></label>`).join("")}</div>
+    <label class="check"><input type="checkbox" id="cpeMapeoGuardar" checked><span>Recordar este formato para la empresa</span></label>
+    <div class="row" style="gap:8px"><button type="button" class="btn sm" id="cpeMapeoAplicar">Leer el registro</button><button type="button" class="btn ghost sm" id="cpeMapeoCancelar">Cancelar</button></div>`}
+  const rv=q("#cpeRevision");const lista=C?C.lista:[];rv.hidden=!lista.length||(CON.origen[libro]==="validacion");if(rv.hidden){q("#cpeTabla").innerHTML="";q("#cpeResumen").textContent=""}
+  if(rv.hidden)return;
+  const ruc=C.ruc,ccs=ccDe(ruc);
+  q("#cpeValidar").disabled=!!CON.validandoDocs;q("#cpeValidar").textContent=CON.validandoDocs?`Validando… ${CON.progresoDocs||""}`:"Validar con SUNAT";
+  const probl=lista.filter(d=>d.problemas&&d.problemas.length).length;
+  q("#cpeResumen").innerHTML=`${lista.length} comprobante(s) · ${lista.filter(d=>d.confianza==="exacto").length} exactos (XML, QR, SIRE o registro) · ${lista.filter(d=>d.fuente==="pdf").length} de PDF · ${lista.filter(d=>d.fuente==="ocr").length} de foto sin QR${probl?` · <span class="chip warn">${probl} por revisar</span>`:""}`;
+  const usadas=new Set();
+  q("#cpeTabla").innerHTML=lista.map(d=>{const v=libro==="ventas";const g=cuentaDe(ruc,libro,{clave:d.id,doc:v?d.receptorDoc:d.emisorRuc,desc:d.desc,nombre:v?d.receptorNombre:d.emisorNombre,tipo:d.tipo},usadas);
+    const [cl,tx]=FUENTE_TXT[d.fuente]||["muted",d.fuente];const s=d.sunat;const p=d.problemas||[];
+    const inp=(k,val,size,extra)=>`<input class="c-cta${extra||""}" data-cpe="${d.id}" data-k="${k}" value="${escH(val??"")}" size="${size}">`;
+    return `<tr class="${d.anulado?"cpe-anul":p.length?"cpe-rev":""}"><td class="wrap" style="max-width:150px"><span class="chip ${cl}">${tx}</span><div class="note ell" title="${escH(d.archivo)}">${escH(d.archivo)}</div></td>
+      <td><select data-cpe="${d.id}" data-k="tipo">${["01","03","07","08","02","12","14"].map(x=>`<option${x===d.tipo?" selected":""}>${x}</option>`).join("")}</select></td>
+      <td class="mono">${inp("serie",d.serie,4)}-${inp("numero",d.numero,7)}</td><td>${inp("fecha",d.fecha,9)}</td>
+      <td>${inp(v?"receptorDoc":"emisorRuc",v?d.receptorDoc:d.emisorRuc,11)}<div>${inp(v?"receptorNombre":"emisorNombre",v?d.receptorNombre:d.emisorNombre,22," c-nom")}</div></td>
+      <td><select data-cpe="${d.id}" data-k="moneda"><option${d.moneda==="PEN"?" selected":""}>PEN</option><option${d.moneda==="USD"?" selected":""}>USD</option></select></td>
+      <td class="num">${inp("base",d.base,8)}</td><td class="num">${inp("igv",d.igv,7)}</td><td class="num">${inp("nograv",r2c(d.exonerado+d.inafecto),7)}</td><td class="num">${inp("total",d.total,8)}</td>
+      <td>${inp("cuenta",g.cuenta,8,"")}<div class="note" title="${escH(g.origen)}">${escH(g.origen)}</div>${(v?d.receptorDoc:d.emisorRuc)?`<button type="button" class="linkbtn" data-recordar="${d.id}" title="Guardar esta cuenta para este ${v?"cliente":"proveedor"}">Recordar</button>`:""}</td>
+      <td><select data-cpe="${d.id}" data-k="cc"><option value="">—</option>${ccs.map(c=>`<option value="${escH(c.codigo)}"${c.codigo===g.cc?" selected":""}>${escH(c.codigo)}</option>`).join("")}</select></td>
+      <td>${s?`<span class="chip ${s.resultado==="valido"?"ok":s.resultado==="error"?"warn":"bad"}" title="${escH(s.detalle||"")}">${s.resultado==="valido"?"Válido":s.resultado==="error"?"Error":"Observado"}</span>`:'<span class="note">—</span>'}</td>
+      <td class="wrap" style="max-width:230px">${d.anulado?'<span class="chip muted">Anulado</span>':""}${p.map(x=>`<div class="fmt-t fmt-warn">${escH(x)}</div>`).join("")}${d.desc?`<div class="note">${escH(d.desc.slice(0,70))}</div>`:""}</td>
+      <td><button type="button" class="linkbtn bad" data-cpequitar="${d.id}">Quitar</button></td></tr>`}).join("");
+}
+function editarDoc(libro,id,k,val){
+  const C=CON.docs[libro];const d=C&&C.lista.find(x=>x.id===id);if(!d)return;
+  const num=v=>{const n=montoTxt(v);return isNaN(n)?0:r2c(n)};
+  if(k==="cuenta"||k==="cc"){const key=(libro==="compras"?"C|":"V|")+id;const g=cuentaDe(C.ruc,libro,{clave:id,doc:libro==="ventas"?d.receptorDoc:d.emisorRuc,desc:d.desc,nombre:libro==="ventas"?d.receptorNombre:d.emisorNombre,tipo:d.tipo},new Set());
+    const m=CON.manual[key]&&typeof CON.manual[key]==="object"?CON.manual[key]:{cuenta:g.cuenta,cc:g.cc};m[k]=String(val).trim();CON.manual[key]=m}
+  else if(["base","igv","total"].includes(k))d[k]=num(val);
+  else if(k==="nograv"){d.exonerado=num(val);d.inafecto=0}
+  else if(k==="fecha")d.fecha=fechaCpe(val)||String(val).trim();
+  else if(k==="serie")d.serie=String(val).toUpperCase().replace(/\s+/g,"");
+  else if(k==="numero")d.numero=String(val).replace(/\D/g,"").replace(/^0+(?=\d)/,"");
+  else d[k]=String(val).trim();
+  if(k==="emisorNombre"||k==="receptorNombre")d[k]=String(val).toUpperCase().trim();
+  if(k==="serie"||k==="numero")delete d.dudaNumero;
+  d.sunat=null;revisarDoc(d,libro,C.ruc);renderConcar();
+}
+async function recordarCuentaDoc(libro,id){
+  const C=CON.docs[libro];const d=C&&C.lista.find(x=>x.id===id);if(!d)return;
+  const doc=libro==="ventas"?d.receptorDoc:d.emisorRuc;const g=cuentaDe(C.ruc,libro,{clave:id,doc,desc:d.desc,nombre:libro==="ventas"?d.receptorNombre:d.emisorNombre,tipo:d.tipo},new Set());
+  if(!/^\d{8,11}$/.test(doc)){aviso("Falta el RUC o DNI");return}
+  if(await guardarCuentas(C.ruc,[{grupo:libro,clave:(libro==="compras"?"prov:":"cli:")+doc,cuenta:g.cuenta,valor:g.cc||""}])){delete CON.manual[(libro==="compras"?"C|":"V|")+id];aviso(`Cuenta ${g.cuenta}${g.cc?` (centro de costo ${g.cc})`:""} guardada para ${doc}`);renderConcar()}
+}
+/* panel de planilla: registro o beneficios sociales y centro de costo por trabajador */
+function renderPlanillaPanel(ruc,a){
+  qa("#plSubTabs button").forEach(b=>b.setAttribute("aria-selected",String(b.dataset.plsub===CON.plSub)));
+  const box=q("#plTrab");if(!a||a.ruc!==ruc){box.innerHTML="";q("#plTrabBox").hidden=true;return}
+  q("#plTrabBox").hidden=false;const X=a._x||{porFila:{}},ccs=ccDe(ruc),base=ctaConf(ruc,"general","centro_costo");
+  const areas=[...new Set(a.trabajadores.map(w=>(X.porFila[w.fila]||{}).area).filter(Boolean))].sort();
+  q("#plTrabSum").textContent=`Centro de costo de cada trabajador (${a.trabajadores.filter(w=>ccTrab(ruc,w.doc)).length} de ${a.trabajadores.length} asignados)`;
+  box.innerHTML=`<p class="note" style="margin:0">Se recuerda de un mes a otro. Los que no tienen centro de costo usan el de la empresa${base?` (${escH(base)} ${escH(ccNombre(ruc,base))})`:""}. Solo se pone en las cuentas que lo piden${planDe(ruc)?" según tu plan de cuentas":" (gastos de la clase 6)"}.</p>
+    ${areas.length?`<div class="row" style="gap:8px;align-items:flex-end"><label class="f">Área / proyecto<select id="plAreaSel">${areas.map(x=>`<option>${escH(x)}</option>`).join("")}</select></label><label class="f">Centro de costo<select id="plAreaCC">${ccs.map(c=>`<option value="${escH(c.codigo)}">${escH(c.codigo)} · ${escH(c.nombre)}</option>`).join("")}</select></label><button type="button" class="btn ghost sm" id="plAreaAplicar">Aplicar a toda el área</button></div>`:""}
+    <div class="scroll" style="max-height:340px"><table class="cfg-tbl"><thead><tr><th>DNI</th><th>Trabajador</th><th>Área / proyecto</th><th>Planilla</th><th>Centro de costo</th></tr></thead><tbody>
+    ${a.trabajadores.map(w=>{const ex=X.porFila[w.fila]||{};const v=CON.ccEdit[w.doc]!=null?CON.ccEdit[w.doc]:ccTrab(ruc,w.doc);return `<tr><td class="mono">${escH(w.doc)}</td><td>${escH(w.nombre)}</td><td class="note">${escH(ex.area||"")}</td><td class="note">${escH(ex.tipo||"")}</td>
+      <td><select data-plcc="${escH(w.doc)}" data-nombre="${escH(w.nombre)}"><option value="">— por defecto —</option>${ccs.map(c=>`<option value="${escH(c.codigo)}"${c.codigo===v?" selected":""}>${escH(c.codigo)} · ${escH(c.nombre)}</option>`).join("")}</select></td></tr>`}).join("")}</tbody></table></div>
+    <div class="row" style="justify-content:flex-end"><button type="button" class="btn sm" id="plTrabGuardar"${DB.v9sql?"":" disabled title=\"Ejecuta supabase_actualizacion_v9.sql\""}>Guardar centros de costo</button></div>`;
+}
+/* pestaña Plan de cuentas */
+function renderPlanCfg(ruc){
+  const box=q("#concarPlanBox");if(!/^\d{11}$/.test(ruc)){box.innerHTML=`<p class="note">Elige la empresa en la barra de arriba.</p>`;return}
+  const P=planDe(ruc),e=DB.empresas.find(x=>x.ruc===ruc),b=nrm(CON.planBuscar||"");
+  const lista=P?[...P.m.values()].filter(x=>!b||x.cuenta.startsWith(b)||nrm(x.nombre).includes(b)):[];
+  box.innerHTML=`<p class="note" style="margin:0">Empresa: <b>${escH(e?e.nombre:ruc)}</b>. ${P?`${P.m.size} cuentas (${P.anal.length} de movimiento).`:PLAN.cargando[ruc]?"Leyendo el plan…":"Todavía no tiene plan de cuentas."} ${DB.v9sql?"":"<b>Para guardarlo ejecuta supabase_actualizacion_v9.sql.</b>"}</p>
+    <div class="row" style="gap:8px;align-items:center;flex-wrap:wrap">
+      <label class="btn sm"${DB.v9sql?"":" aria-disabled=\"true\""}><input type="file" id="planArchivo" accept=".xlsx,.xls,.csv" hidden${DB.v9sql?"":" disabled"}>Importar plan de CONCAR (Excel)</label>
+      <label class="check"><input type="checkbox" id="planReemplazar"><span>Quitar las cuentas que no estén en el archivo</span></label>
+    </div>
+    <p class="note" style="margin:0">En CONCAR: <b>Reportes → Plan de cuentas</b> → exportar a Excel. Se leen la cuenta, la descripción, si es de movimiento («Tip. Cta.»), si pide anexo («Ane») y centro de costo («Cen. Cos.»).</p>
+    <div class="row" style="gap:8px;align-items:flex-end;flex-wrap:wrap;border-top:1px solid var(--line);padding-top:10px">
+      <label class="f">Cuenta<input id="planNCta" size="9" inputmode="numeric" maxlength="12"></label><label class="f">Nombre<input id="planNNom" size="30"></label>
+      <label class="check" style="align-self:flex-end"><input type="checkbox" id="planNCC"><span>Pide centro de costo</span></label><label class="f">Anexo<select id="planNAne"><option value="">—</option><option value="C">C cliente</option><option value="P">P proveedor</option><option value="T">T trabajador</option><option value="B">B banco</option><option value="O">O otro</option></select></label>
+      <button type="button" class="btn ghost sm" id="planAgregar"${DB.v9sql?"":" disabled"}>Agregar o actualizar</button></div>
+    <label class="f">Buscar<input type="search" id="planBuscar" value="${escH(CON.planBuscar||"")}" placeholder="Cuenta o nombre" style="max-width:260px"></label>
+    <div class="scroll" style="max-height:460px"><table class="cfg-tbl"><thead><tr><th>Cuenta</th><th>Nombre</th><th>Movimiento</th><th>Anexo</th><th>C. costo</th><th></th></tr></thead><tbody>
+    ${lista.slice(0,300).map(x=>`<tr${x.analitica?"":' class="plan-tit"'}><td class="mono">${escH(x.cuenta)}</td><td>${escH(x.nombre)}</td><td>${x.analitica?"Sí":'<span class="note">título</span>'}</td><td class="mono">${escH(x.anexo)}</td><td>${x.pide_cc?'<span class="chip info">Sí</span>':""}</td><td><button type="button" class="linkbtn bad" data-planquitar="${escH(x.cuenta)}">Quitar</button></td></tr>`).join("")||`<tr class="empty-row"><td colspan="6">${P?"Ninguna cuenta coincide.":"Importa el plan o agrega cuentas."}</td></tr>`}</tbody></table></div>
+    ${lista.length>300?`<p class="note">Mostrando 300 de ${lista.length}: usa el buscador.</p>`:""}`;
+}
+/* pestaña Reglas por descripción */
+function renderReglasCfg(ruc){
+  const box=q("#concarReglasBox");if(!/^\d{11}$/.test(ruc)){box.innerHTML=`<p class="note">Elige la empresa en la barra de arriba.</p>`;return}
+  const ccs=ccDe(ruc),e=DB.empresas.find(x=>x.ruc===ruc);
+  const fila=(libro,r)=>`<tr><td>${libro==="compras"?"Compras":"Ventas"}</td><td>${escH(r.palabras.join(", "))}</td><td class="mono">${escH(r.cuenta)}${cuentaPlan(ruc,resolverCuenta(ruc,r.cuenta))?`<div class="note">${escH(cuentaPlan(ruc,resolverCuenta(ruc,r.cuenta)).nombre)}</div>`:""}</td><td class="mono">${escH(r.valor||"")}</td><td><button type="button" class="linkbtn bad" data-cfgdel="${libro}|${escH(r.clave)}">Quitar</button></td></tr>`;
+  const prov=[...reglas(ruc,"compras","prov:").map(r=>["compras",r]),...reglas(ruc,"ventas","cli:").map(r=>["ventas",r])];
+  box.innerHTML=`<p class="note" style="margin:0">Empresa: <b>${escH(e?e.nombre:ruc)}</b>. La cuenta de cada comprobante se elige en este orden: <b>1)</b> la que cambias a mano, <b>2)</b> la regla del proveedor o cliente, <b>3)</b> la palabra de la descripción o de la razón social, <b>4)</b> la regla por tipo de comprobante y <b>5)</b> la cuenta por defecto.</p>
+    <h3 style="margin:6px 0 0">Palabras de la descripción → cuenta</h3>
+    <div class="row" style="gap:8px;align-items:flex-end;flex-wrap:wrap"><label class="f">Libro<select id="regLibro"><option value="compras">Compras (gasto)</option><option value="ventas">Ventas (ingreso)</option></select></label>
+      <label class="f">Palabras (separadas por coma)<input id="regPal" size="28" placeholder="alquiler, arrendamiento"></label><label class="f">Cuenta<input id="regCta" size="9" list="concarCtas"></label>
+      <label class="f">Centro de costo<select id="regCC"><option value="">—</option>${ccs.map(c=>`<option value="${escH(c.codigo)}">${escH(c.codigo)} · ${escH(c.nombre)}</option>`).join("")}</select></label>
+      <button type="button" class="btn ghost sm" id="regAgregar"${DB.v7?"":" disabled"}>Agregar regla</button></div>
+    <div class="scroll"><table class="cfg-tbl"><thead><tr><th>Libro</th><th>Palabras</th><th>Cuenta</th><th>C. costo</th><th></th></tr></thead><tbody>${[...reglasPalabra(ruc,"compras").map(r=>fila("compras",r)),...reglasPalabra(ruc,"ventas").map(r=>fila("ventas",r))].join("")||`<tr class="empty-row"><td colspan="5">Sin reglas todavía. Ejemplo: «combustible, gasolina, gasohol» → 6591… (según tu plan).</td></tr>`}</tbody></table></div>
+    <h3 style="margin:6px 0 0">Por proveedor o cliente</h3><p class="note" style="margin:0">Se agregan solas con «Recordar para este proveedor/cliente» al revisar los comprobantes, o al cambiar la cuenta en la tabla de asientos.</p><div class="row" style="gap:8px;align-items:flex-end"><label class="f">Libro<select id="cfgNuevoLibro"><option value="compras">Compras (proveedor)</option><option value="ventas">Ventas (cliente)</option></select></label><label class="f">RUC o DNI<input id="cfgNuevoRuc" maxlength="11" size="12" inputmode="numeric"></label><label class="f">Cuenta<input id="cfgNuevoCta" size="9" list="concarCtas"></label><button type="button" class="btn ghost sm" id="cfgNuevoProv"${DB.v7?"":" disabled"}>Agregar</button></div>
+    <div class="scroll"><table class="cfg-tbl"><thead><tr><th>Libro</th><th>RUC / DNI</th><th>Cuenta</th><th>C. costo</th><th></th></tr></thead><tbody>${prov.map(([l,r])=>`<tr><td>${l==="compras"?"Compras":"Ventas"}</td><td class="mono">${escH(r.clave.slice(r.clave.indexOf(":")+1))}</td><td class="mono">${escH(r.cuenta)}</td><td class="mono">${escH(r.valor||"")}</td><td><button type="button" class="linkbtn bad" data-cfgdel="${l}|${escH(r.clave)}">Quitar</button></td></tr>`).join("")||`<tr class="empty-row"><td colspan="5">Sin reglas todavía.</td></tr>`}</tbody></table></div>`;
+}
+/* pestaña Centros de costo */
+function renderCCCfg(ruc){
+  const box=q("#concarCCBox");if(!/^\d{11}$/.test(ruc)){box.innerHTML=`<p class="note">Elige la empresa en la barra de arriba.</p>`;return}
+  const lista=CON.ccLista&&CON.ccLista.ruc===ruc?CON.ccLista.items:ccDe(ruc).map(x=>({...x}));CON.ccLista={ruc,items:lista};
+  const base=ctaConf(ruc,"general","centro_costo"),e=DB.empresas.find(x=>x.ruc===ruc),guardados=!!(CCS.porRuc[ruc]&&CCS.porRuc[ruc].length);
+  box.innerHTML=`<p class="note" style="margin:0">Empresa: <b>${escH(e?e.nombre:ruc)}</b>. ${guardados?"":"Se muestran los centros de costo básicos (100, 200, 300, 400): cámbialos si hace falta y pulsa «Guardar»."} Los códigos deben ser los mismos de tu CONCAR (tabla 05).</p>
+    <div class="scroll"><table class="cfg-tbl"><thead><tr><th>Código</th><th>Nombre</th><th></th></tr></thead><tbody>${lista.map((c,i)=>`<tr><td><input data-ccc="${i}" value="${escH(c.codigo)}" size="7" maxlength="6"></td><td><input data-ccn="${i}" value="${escH(c.nombre)}" size="28"></td><td><button type="button" class="linkbtn bad" data-ccquitar="${i}">Quitar</button></td></tr>`).join("")}</tbody></table></div>
+    <div class="row" style="gap:8px"><button type="button" class="btn ghost sm" id="ccAgregar">Agregar centro de costo</button></div>
+    <label class="f" style="max-width:320px">Centro de costo por defecto de la empresa<select id="ccBase"><option value="">— ninguno —</option>${lista.map(c=>`<option value="${escH(c.codigo)}"${c.codigo===base?" selected":""}>${escH(c.codigo)} · ${escH(c.nombre)}</option>`).join("")}</select></label>
+    <p class="note" style="margin:0">Se usa en planilla para los trabajadores sin centro de costo y en ventas y compras cuando la cuenta lo pide y no hay una regla con centro de costo.</p>
+    <div class="row" style="justify-content:flex-end"><button type="button" class="btn" id="ccGuardar"${DB.v9sql?"":" disabled title=\"Ejecuta supabase_actualizacion_v9.sql\""}>Guardar</button></div>`;
+}
+
+/* ---------- 11. Cuentas de la empresa (con lo nuevo de planilla, ventas y el formato de compras) ---------- */
+const CFG_PLANILLA2=[["sueldo_oficina","Sueldos · planilla de oficina"],["sueldo_operativa","Sueldos · planilla operativa / obra"],["ingreso","Sueldos · sin tipo de planilla"],["0909","Movilidad (por trabajador)"],
+  ["vac_pagada","Vacaciones pagadas (contra la provisión)"],["grati_pagada","Gratificación pagada (contra la provisión)"],["cts_pagada","CTS pagada (contra la provisión)"],["afp","AFP (anexo = RUC de la AFP)"],["0605","Renta de 5ta (por trabajador)"],["0607","ONP"],["07","Otros descuentos"],["neto","Neto por pagar (por trabajador)"]];
+const CFG_BBSS=[["prov_grati","Gasto gratificación + bonificación"],["prov_grati_h","Gratificaciones por pagar"],["prov_cts","Gasto CTS"],["prov_cts_h","CTS por pagar"],["prov_vac","Gasto vacaciones"],["prov_vac_h","Vacaciones por pagar"]];
+function renderCuentasCfg(ruc){
+  const box=q("#concarCuentas");const e=DB.empresas.find(x=>x.ruc===ruc);
+  if(!/^\d{11}$/.test(ruc)){box.innerHTML=`<p class="note">Elige la empresa en la barra de arriba.</p>`;return}
+  const campo=(g,k,t)=>{const v=ctaConf(ruc,g,k),d=CTA_DEF[ctaKey(g,k)]||"",r=planDe(ruc)&&d&&!/>/.test(d)?resolverCuenta(ruc,d):d;return `<label class="f">${escH(t)}<input data-cfg="${g}|${k}" value="${escH(v)}" placeholder="${escH(r)}" list="concarCtas" size="9"></label>`};
+  const texto=(g,k,t,ph)=>`<label class="f">${escH(t)}<input data-cfg="${g}|${k}" data-texto="1" value="${escH(ctaConf(ruc,g,k))}" placeholder="${escH(ph)}" size="24"></label>`;
+  const a=planillaDatos();
+  const codigos=[...new Set([...(a&&a.ruc===ruc?a.trabajadores.flatMap(w=>w.lineas.map(l=>l.code)):[])].filter(c=>/^08/.test(c)))].sort();
+  const reglasTipo=reglas(ruc,"compras","tipo:"),palabras=reglas(ruc,"bancos","palabra:");
+  box.innerHTML=`<p class="note">Empresa: <b>${escH(e?e.nombre:ruc)}</b>. Los recuadros vacíos usan la cuenta sugerida (en gris)${planDe(ruc)?", ya adaptada a tu plan de cuentas":""}. Las reglas por descripción y por proveedor están en <button type="button" class="linkbtn" data-ctab="reglas">Reglas por descripción</button>. ${DB.v7?"":"<b>Para guardar ejecuta supabase_actualizacion_v7.sql.</b>"}</p>
+  <div class="cfg-grid">
+   <section><h3>General</h3><div class="row">${CFG_GENERAL.filter(([k])=>k!=="centro_costo").map(([k,t])=>campo("general",k,t)).join("")}</div><p class="note" style="margin:4px 0 0">El centro de costo por defecto se elige en <button type="button" class="linkbtn" data-ctab="cc">Centros de costo</button>.</p>
+     <h4>Tipo de documento de CONCAR (tabla 06)</h4><div class="row">${CFG_TDOC.map(([k,t])=>campo("general","tdoc:"+k,`${k} ${t}`)).join("")}</div></section>
+   <section><h3>Ventas</h3><div class="row">${[...CFG_VENTAS,["icbper","ICBPER (impuesto a las bolsas)"]].map(([k,t])=>campo("ventas",k,t)).join("")}</div></section>
+   <section><h3>Compras</h3><div class="row">${CFG_COMPRAS.map(([k,t])=>campo("compras",k,t)).join("")}</div>
+     <h4>Cuenta de gasto por tipo de comprobante</h4><div class="row">${["12","14","50","91"].map(t=>campo("compras","tipo:"+t,`${t} ${TIPO_CP[t]||""}`)).join("")}</div>${reglasTipo.filter(r=>!["tipo:12","tipo:14","tipo:50","tipo:91"].includes(r.clave)).map(r=>campo("compras",r.clave,r.clave)).join("")}</section>
+   <section><h3>Planilla · registro de planilla</h3><div class="row">${CFG_PLANILLA2.map(([k,t])=>campo("planilla",k,t)).join("")}</div>
+     <h4>Aportes del empleador («debe&gt;haber», por ejemplo 6271&gt;4031)</h4><div class="row">${[...codigos,"0804","0811"].filter((c,i,s)=>s.indexOf(c)===i).map(c=>campo("planilla",c,`${c}${PLAME_NOMBRE(c)}`)).join("")}${campo("planilla","08","Otros aportes 08xx")}</div>
+     <h3>Planilla · provisión de beneficios sociales</h3><div class="row">${CFG_BBSS.map(([k,t])=>campo("planilla",k,t)).join("")}</div>
+     <h4>Textos del asiento</h4><div class="row">${texto("planilla","glosa","Glosa de la planilla","PLANILLA {MES} {AÑO}")}${texto("planilla","glosa_bbss","Glosa de beneficios sociales","PROV. BBSS {MES} {AÑO}")}${texto("planilla","ndoc","Número de documento (PL)","{MM}-{AAAA}")}</div>
+     <p class="note" style="margin:0">Usa {MES}, {AÑO}, {MM} y {AA}. Las cuentas que en tu plan piden anexo van por trabajador (anexo = DNI); las demás se suman.</p></section>
+   <section><h3>Bancos</h3><div class="row">${CFG_BANCOS.map(([k,t])=>campo("bancos",k,t)).join("")}</div>
+     <h4>Palabras clave del extracto → cuenta</h4><div class="row">${[...new Set([...Object.keys(CTA_DEF).filter(k=>k.startsWith("bancos|palabra:")).map(k=>k.slice(7)),...palabras.map(r=>r.clave)])].map(k=>campo("bancos",k,k.slice(8))).join("")}</div>
+     <div class="row"><label class="f">Palabra<input id="cfgNuevaPal" size="12"></label><label class="f">Cuenta<input id="cfgNuevaPalCta" size="8" list="concarCtas"></label><button type="button" class="btn ghost sm" id="cfgNuevaPalBtn" style="align-self:flex-end">Agregar</button></div></section>
+  </div>
+  <div class="row" style="justify-content:flex-end"><button type="button" class="btn" id="cfgGuardar"${DB.v7?"":" disabled"}>Guardar cuentas</button></div>`;
+}
+async function guardarCuentasForm(){
+  const {ruc}=concarEmpresa();const lista=[];
+  qa("#concarCuentas [data-cfg]").forEach(i=>{const [g,...k]=i.dataset.cfg.split("|");if(i.dataset.texto)lista.push({grupo:g,clave:k.join("|"),valor:i.value.trim().slice(0,60)});else lista.push({grupo:g,clave:k.join("|"),cuenta:i.value.trim()})});
+  const malas=lista.filter(x=>x.cuenta&&!/^(\d{1,12}|\d{2,12}>\d{2,12}|[A-Z0-9]{1,6})$/i.test(x.cuenta));
+  if(malas.length){aviso(`Revisa: «${malas[0].cuenta}» no es una cuenta válida`);return}
+  const P=planDe(ruc);if(P){const no=lista.filter(x=>x.cuenta&&/^\d+$/.test(x.cuenta)&&x.cuenta.length>=4&&!P.m.get(x.cuenta)&&!P.anal.some(a=>a.startsWith(x.cuenta)));if(no.length){aviso(`La cuenta ${no[0].cuenta} no existe en el plan de cuentas de la empresa`);return}}
+  if(await guardarCuentas(ruc,lista)){aviso("Cuentas guardadas");renderConcar()}
+}
+/* cambiar la cuenta de un comprobante desde la tabla de asientos o de la carga masiva */
+function cambiarCuentaAsiento(el){
+  const v=el.value.trim();if(v&&!/^\d{2,12}$/.test(v)){aviso("Cuenta no válida");return}
+  const clave=el.dataset.cgasto,doc=String(el.dataset.ruc||"").replace(/\D/g,""),libro=clave.startsWith("V|")?"ventas":"compras";const {ruc}=concarEmpresa();
+  if(/^\d{8,11}$/.test(doc)&&v){guardarCuentas(ruc,[{grupo:libro,clave:(libro==="compras"?"prov:":"cli:")+doc,cuenta:v,valor:((CTA.porRuc[ruc]||{})[ctaKey(libro,(libro==="compras"?"prov:":"cli:")+doc)]||{}).valor||""}]).then(ok=>{if(ok){aviso(`Cuenta ${v} guardada para ${libro==="compras"?"el proveedor":"el cliente"} ${doc}`);renderConcar()}})}
+  else{const m=CON.manual[clave]&&typeof CON.manual[clave]==="object"?CON.manual[clave]:{};m.cuenta=v;CON.manual[clave]=m;renderConcar()}
+}
+async function guardarConfigSimple(ruc,clave,valor){
+  if(DB.v7&&await guardarCuentas(ruc,[{grupo:"general",clave,valor}]))return;
+  const m=(CTA.porRuc[ruc]=CTA.porRuc[ruc]||{});m[ctaKey("general",clave)]={cuenta:"",haber:"",valor};
+}
+function enlazarV92(){
+  const sec=q("#sec-concar");let tPlan=null;
+  q("#cpeArchivos").addEventListener("change",e=>{const fs=[...e.target.files];e.target.value="";if(fs.length)cargarComprobantes(fs,CON.tab)});
+  const dz=q("#cpeDrop");dz.addEventListener("dragover",e=>{e.preventDefault();dz.classList.add("over")});dz.addEventListener("dragleave",()=>dz.classList.remove("over"));
+  dz.addEventListener("drop",e=>{e.preventDefault();dz.classList.remove("over");const fs=[...e.dataTransfer.files];if(fs.length)cargarComprobantes(fs,CON.tab)});
+  sec.addEventListener("click",e=>{
+    const t=e.target;
+    if(t.closest("#cpeValidar")){validarDocsSunat(CON.tab);return}
+    if(t.closest("#cpeQuitarTodo")){CON.docs[CON.tab]=null;CON.origen[CON.tab]="";renderConcar();return}
+    const qd=t.closest("[data-cpequitar]");if(qd){const C=CON.docs[CON.tab];if(C){C.lista=C.lista.filter(d=>d.id!==qd.dataset.cpequitar);renderConcar()}return}
+    const rc=t.closest("[data-recordar]");if(rc){recordarCuentaDoc(CON.tab,rc.dataset.recordar);return}
+    if(t.closest("#cpeMapeoAplicar")){aplicarMapeo(CON.tab);return}
+    if(t.closest("#cpeMapeoCancelar")){const C=CON.docs[CON.tab];if(C)C.mapear=null;renderConcar();return}
+    const ps=t.closest("[data-plsub]");if(ps){CON.plSub=ps.dataset.plsub;renderConcar();return}
+    if(t.closest("#plTrabGuardar")){const {ruc}=concarEmpresa();const lista=Object.entries(CON.ccEdit).map(([doc,cc])=>({doc,cc,nombre:(qa(`[data-plcc="${doc}"]`)[0]||{dataset:{}}).dataset.nombre||""}));
+      if(!lista.length){aviso("No cambiaste ningún centro de costo");return}guardarCCTrab(ruc,lista).then(ok=>{if(ok){CON.ccEdit={};aviso(`${lista.length} centro(s) de costo guardados`);renderConcar()}});return}
+    if(t.closest("#plAreaAplicar")){const a=planillaDatos();const area=q("#plAreaSel").value,cc=q("#plAreaCC").value;if(!a)return;let n=0;for(const w of a.trabajadores)if(((a._x.porFila[w.fila]||{}).area||"")===area){CON.ccEdit[w.doc]=cc;n++}aviso(`${n} trabajador(es) de «${area}» con el centro de costo ${cc}: pulsa «Guardar centros de costo»`);renderConcar();return}
+    if(t.closest("#planAgregar")){const {ruc}=concarEmpresa();const c=q("#planNCta").value.trim(),n=q("#planNNom").value.trim();if(!/^\d{2,12}$/.test(c)||!n){aviso("Escribe la cuenta (solo números) y el nombre");return}
+      guardarCuentaPlan(ruc,{cuenta:c,nombre:n.toUpperCase().slice(0,120),analitica:true,anexo:q("#planNAne").value,pide_cc:q("#planNCC").checked,moneda:""}).then(ok=>{if(ok){aviso(`Cuenta ${c} guardada`);renderConcar()}});return}
+    const pq=t.closest("[data-planquitar]");if(pq){const {ruc}=concarEmpresa();const c=pq.dataset.planquitar;confirmar("Quitar cuenta",`¿Quitar la cuenta ${c} del plan de cuentas de esta empresa en la página? (En CONCAR no cambia nada.)`,"Quitar").then(ok=>{if(ok)quitarCuentaPlan(ruc,c).then(()=>renderConcar())});return}
+    if(t.closest("#regAgregar")){const {ruc}=concarEmpresa();const pal=q("#regPal").value.split(",").map(s=>nrm(s).replace(/[^A-Z0-9Ñ ]/g," ").replace(/\s+/g," ").trim()).filter(Boolean),c=q("#regCta").value.trim();
+      if(!pal.length||!/^\d{2,12}$/.test(c)){aviso("Escribe al menos una palabra y la cuenta");return}
+      guardarCuentas(ruc,[{grupo:q("#regLibro").value,clave:("pal:"+pal.join(",")).slice(0,120),cuenta:c,valor:q("#regCC").value}]).then(ok=>{if(ok){aviso("Regla agregada");renderConcar()}});return}
+    if(t.closest("#ccAgregar")){CON.ccLista.items.push({codigo:"",nombre:""});renderConcar();return}
+    const cq=t.closest("[data-ccquitar]");if(cq){CON.ccLista.items.splice(+cq.dataset.ccquitar,1);renderConcar();return}
+    if(t.closest("#ccGuardar")){const {ruc}=concarEmpresa();const it=CON.ccLista.items.map(x=>({codigo:String(x.codigo||"").trim().toUpperCase(),nombre:String(x.nombre||"").trim()})).filter(x=>x.codigo||x.nombre);
+      const mal=it.find(x=>!/^[A-Z0-9]{1,6}$/.test(x.codigo));if(mal){aviso(`Código «${mal.codigo}» no válido: hasta 6 letras o números`);return}
+      if(new Set(it.map(x=>x.codigo)).size!==it.length){aviso("Hay códigos repetidos");return}
+      const base=q("#ccBase").value;
+      guardarCentros(ruc,it).then(async ok=>{if(!ok)return;await guardarCuentas(ruc,[{grupo:"general",clave:"centro_costo",cuenta:base}]);CON.ccLista=null;aviso("Centros de costo guardados");renderConcar()});return}
+  });
+  sec.addEventListener("change",e=>{
+    const t=e.target;
+    if(t.matches("[data-cpe]")){editarDoc(CON.tab,t.dataset.cpe,t.dataset.k,t.value);return}
+    if(t.id==="cpeOrigen"){CON.origen[CON.tab]=t.value;renderConcar();return}
+    if(t.id==="concarFormato"){const {ruc}=concarEmpresa();guardarConfigSimple(ruc,"formato_compras",t.value).then(()=>renderConcar());return}
+    if(t.id==="concarMasivoCtas"){const {ruc}=concarEmpresa();guardarConfigSimple(ruc,"masivo_cuentas",t.checked?"S":"N").then(()=>renderConcar());return}
+    if(t.matches("[data-revisado]")){CON.revisado[t.dataset.revisado]=t.checked;renderConcar();return}
+    if(t.matches("[data-plcc]")){CON.ccEdit[t.dataset.plcc]=t.value;return}
+    if(t.id==="planArchivo"){const f=t.files[0];t.value="";if(f)importarPlan(f,q("#planReemplazar").checked);return}
+    if(t.id==="ccBase")return;
+  });
+  sec.addEventListener("input",e=>{
+    const t=e.target;
+    if(t.id==="planBuscar"){CON.planBuscar=t.value;clearTimeout(tPlan);tPlan=setTimeout(()=>{renderConcar();const i=q("#planBuscar");if(i){i.focus();i.setSelectionRange(i.value.length,i.value.length)}},300);return}
+    if(t.matches("[data-ccc]")){CON.ccLista.items[+t.dataset.ccc].codigo=t.value;return}
+    if(t.matches("[data-ccn]")){CON.ccLista.items[+t.dataset.ccn].nombre=t.value;return}
+  });
 }
 
 /* ---------- 8f. Imagen de portada del inicio de sesión ----------
@@ -4352,14 +5511,14 @@ function abrirCpe(i){
     <table class="kv-tbl"><tbody>
       <tr><th>Tipo</th><td>${escH(f.tipo)} · ${escH(TIPO_CP[f.tipo]||"otro")}</td></tr>
       <tr><th>Emisión</th><td class="mono">${escH(f.fecha||"—")}</td></tr>
-      <tr><th>${VAL.tab==="ventas"?"Cliente":"Proveedor"}</th><td>${escH(f.nombre||"—")}<div class="note mono">${escH(f.doc||"")}</div></td></tr>
+      <tr><th>${VAL.tab==="ventas"?"Cliente":"Proveedor"}</th><td>${escH(f.nombre||"—")}<div class="note mono">${escH(f.docOrig||f.doc||"")}</div></td></tr>
       <tr><th>RUC emisor</th><td class="mono">${escH(p.emisor||"—")}</td></tr>
       <tr><th>Importe</th><td class="mono">${money(f.total)}${p.convertido?` <span class="note">T.C. ${escH(f.tc)}</span>`:""}</td></tr>
       ${est("estado_cp",r.estadoCp,CP_TXT,"Estado del comprobante")}${est("estado_ruc",r.estadoRuc,RUC_TXT,"Estado del contribuyente")}${est("cond_domicilio",r.condDomiRuc,DOM_TXT,"Condición del domicilio")}
     </tbody></table>
     ${diags.map(k=>{const D=DIAG_INFO[k];return `<article class="alerta alerta-${D.nivel}"><div class="alerta-head"><b>${escH(D.titulo)}</b></div><p>${escH(D.porque)}</p><p class="note"><b>Qué hacer:</b> ${escH(D.accion)}</p></article>`}).join("")}
     ${r.detalle&&r.resultado!=="valido"?`<p class="note"><b>Detalle:</b> ${escH(r.detalle)}</p>`:""}
-    ${(r.observaciones||[]).length?`<p class="note"><b>Observaciones de SUNAT:</b> ${escH(r.observaciones.join(" · "))}</p>`:""}`;
+    ${(r.observaciones||[]).length?`<p class="note"><b>Observaciones de SUNAT:</b> ${escH(r.observaciones.join(" · "))}</p>`:""}${cpeDetalleExtra(f,r,i)}`;
   q("#dlgCpe").showModal();
 }
 
@@ -4417,8 +5576,9 @@ async function copiaSeguridad(){
     const vcomp=DB.v5?await traerTodo("validaciones_compras","*","id"):[];
     const [spar,scro,scod,flu]=DB.v6?await Promise.all([traerTodo("sunat_parametros","*","id"),traerTodo("sunat_cronograma","*","periodo"),traerTodo("sunat_codigos","*","tabla"),traerTodo("flujo_mensual","*","periodo")]):[[],[],[],[]];
     const [ccta,tcam]=DB.v7?await Promise.all([traerTodo("cuentas_concar","*","id"),traerTodo("tipo_cambio","*","fecha")]):[[],[]];
-    descargar(new Blob([JSON.stringify({generado:new Date().toISOString(),version:APP_VERSION,empresas:emp,configuracion_empresa:cfg,ajustes_periodo:aj,exportaciones:exp,codigos_plame:cod,validaciones_cpe:val,sugerencias:sug,notas_periodo:notas,validaciones_compras:vcomp,sunat_parametros:spar,sunat_cronograma:scro,sunat_codigos:scod,flujo_mensual:flu,cuentas_concar:ccta,tipo_cambio:tcam},null,2)],{type:"application/json"}),`copia_inorder_plame_${new Date().toISOString().slice(0,10)}.json`);
-    aviso("Copia de seguridad descargada");
+    const [pcta,ccos,tcc,freg]=DB.v9sql?await Promise.all([traerTodo("plan_cuentas","*","id"),traerTodo("centros_costo","*","id"),traerTodo("trabajador_cc","*","id"),traerTodo("formatos_registro","*","id")]):[[],[],[],[]];
+    descargar(new Blob([JSON.stringify({generado:new Date().toISOString(),version:APP_VERSION,empresas:emp,configuracion_empresa:cfg,ajustes_periodo:aj,exportaciones:exp,codigos_plame:cod,validaciones_cpe:val,sugerencias:sug,notas_periodo:notas,validaciones_compras:vcomp,sunat_parametros:spar,sunat_cronograma:scro,sunat_codigos:scod,flujo_mensual:flu,cuentas_concar:ccta,tipo_cambio:tcam,plan_cuentas:pcta,centros_costo:ccos,trabajador_cc:tcc,formatos_registro:freg},null,2)],{type:"application/json"}),`copia_inorder_plame_${new Date().toISOString().slice(0,10)}.json`);
+    aviso("Copia de seguridad descargada");setPref("ultimaCopia",new Date().toISOString());renderMantenimiento();
   }catch(err){aviso(mensajeError(err))}
 }
 async function cambiarClave(ev){
@@ -4441,7 +5601,7 @@ function irA(sec){
   q("#sidebar").classList.remove("open");q("#menuToggle").setAttribute("aria-expanded","false");
   if(location.hash!=="#"+sec)history.replaceState(null,"","#"+sec);
   if(sec==="sugerencias"){sec="notas";NOTAS.tab="pagina"}
-  if(sec==="notas")renderNotasTab();if(sec==="sunat")renderSunat();if(sec==="compras")renderCompras();if(sec==="concar")renderConcar();if(sec==="config"){renderCorreoCfg();renderTCcfg()}
+  if(sec==="notas")renderNotasTab();if(sec==="sunat")renderSunat();if(sec==="compras")renderCompras();if(sec==="concar")renderConcar();if(sec==="config"){renderCorreoCfg();renderTCcfg();renderMantEmpresas();renderMantenimiento()}
   if(sec==="consulta")renderConsulta();if(sec==="config")renderParametros();
   CTX.sec=sec;renderCtx();
   window.scrollTo(0,0);
@@ -4485,6 +5645,8 @@ async function entrar(session){
     DB.empresas.splice(0,DB.empresas.length,...emp.map(empDeFila));
     /* Versión 9: logos, cuentas para CONCAR, tipo de cambio y avisos por correo */
     await cargarV9();
+    /* Versión 9.2: plan de cuentas, centros de costo y formatos de registros */
+    await cargarV92();
     DB.exportaciones=exp;
     const saved={ruc:prefs().ruc,settingsBy:{},over:{},rh:{}};
     for(const c of cfg){saved.settingsBy[c.ruc]=c.ajustes;snap.cfg[c.ruc]=JSON.stringify(c.ajustes)}
@@ -4492,7 +5654,7 @@ async function entrar(session){
     if(!ENGINE)ENGINE=startEngine({empresas:DB.empresas,codigos:DB.codigos,saved,onSave:S=>{setPref("ruc",S.ruc);programarGuardado(S)},onNewEmpresa:altaDesdeExcel,onExport:registrarExportacion,onEmpresa:alCambiarEmpresa,onWorkbook:(wb,f,emp,per)=>{const n=cargarLibroValidacion(wb,f,emp,per);if(emp&&per){const pr=`${per.y}${p2(per.m)}`;ctxDesde({ruc:emp.ruc,periodo:pr},"archivo");marcarPaso(emp.ruc,pr,1,"listo",`Liquidación ${f}`)}return n}});
   }catch(err){
     DB.user=null;await sb.auth.signOut().catch(()=>{});
-    mostrarLogin("Ingresaste, pero no se pudo leer la base de datos: "+mensajeError(err));return;
+    mostrarLogin("Ingresaste, pero no se pudo leer la base de datos: "+mensajeError(err));if(esPausa(err))mostrarPausa();return;
   }
   q("#userEmail").textContent=DB.user.email;q("#cfgEmail").textContent=DB.user.email;
   q("#cfgUltimo").textContent=fechaHora(DB.user.last_sign_in_at);q("#cfgDb").textContent=new URL(SUPABASE_URL).host;
@@ -4500,7 +5662,7 @@ async function entrar(session){
   q("#boot").hidden=true;q("#app").hidden=false;
   renderPanel();renderEmpresas();renderFiltrosHistorial();renderHistorial();renderFiltrosCodigos();renderCodigos();renderSunat();renderSugerencias();renderNotas();renderCompras();
   ENGINE.empresasCambiaron();
-  ctxIniciar();renderConsulta();renderParametros();renderVencimientos();renderCorreoCfg();renderTCcfg();
+  ctxIniciar();renderConsulta();renderParametros();renderVencimientos();renderCorreoCfg();renderTCcfg();renderMantEmpresas();cargarMantenimiento();
   {const v=new Date();v.setMonth(v.getMonth()-1);q("#tcMes").value=`${v.getFullYear()}-${p2(v.getMonth()+1)}`}
   {const per=periodoPanel();const urg=DB.empresas.filter(e=>{if(!e.activa)return false;const v=vencimiento(e.ruc,per);const x=DB.exportaciones.find(z=>z.ruc===e.ruc&&z.periodo===per);return v&&diasHasta(v)<=3&&diasHasta(v)>=-15&&!(x&&x.estado==="declarado")});
    if(urg.length)setTimeout(()=>aviso(`Atención: ${urg.length} empresa(s) vencen en 3 días o menos (${perLabel(per)}). Revisa «Próximos vencimientos» en el Panel.`),600)}
@@ -4517,10 +5679,12 @@ function enlazarEventos(){
     if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)){q("#loginEmail").setAttribute("aria-invalid","true");e.textContent="Escribe tu usuario completo (correo electrónico).";e.className="alertbox bad";e.hidden=false;return}
     if(!pass){q("#loginPass").setAttribute("aria-invalid","true");e.textContent="Escribe tu contraseña.";e.className="alertbox bad";e.hidden=false;return}
     const b=q("#loginBtn");b.disabled=true;b.textContent="Verificando…";
-    const {data,error}=await sb.auth.signInWithPassword({email,password:pass});
+    q("#loginPausa").hidden=true;
+    let data,error;try{({data,error}=await sb.auth.signInWithPassword({email,password:pass}))}catch(err){error=err}
     b.disabled=false;b.textContent="Ingresar";
     if(error){
       const m=error.message||"";
+      if(!/Invalid login credentials|Email not confirmed/i.test(m)&&error.status!==429&&esPausa(error)){mostrarPausa();return}
       e.textContent=/Invalid login credentials/i.test(m)?"Usuario o contraseña incorrectos.":/Email not confirmed/i.test(m)?"Este usuario aún no está confirmado. En Supabase márcalo como confirmado (Auto Confirm User).":error.status===429?"Demasiados intentos. Espera unos minutos e inténtalo de nuevo.":mensajeError(error);
       e.className="alertbox bad";e.hidden=false;q("#loginPass").select();return;
     }
@@ -4626,7 +5790,7 @@ function enlazarEventos(){
   q("#cfgInact").addEventListener("change",e=>setPref("inactividad",+e.target.value));
   q("#cfgBackup").addEventListener("click",copiaSeguridad);
   q("#pwForm").addEventListener("submit",cambiarClave);
-  enlazarV8();enlazarV9();
+  enlazarV8();enlazarV9();enlazarV91();enlazarV92();
 }
 async function iniciar(){
   aplicarTema();enlazarEventos();vigilarInactividad();
