@@ -20,8 +20,8 @@
    están hechas para usarse en el navegador. La seguridad la dan el inicio
    de sesión y las reglas RLS de la base de datos (supabase_setup.sql).
    NUNCA pongas aquí la clave secreta (sb_secret_... o "service_role"). */
-const SUPABASE_URL="https://pwqiamalfnxayzdafujk.supabase.co";
-const SUPABASE_ANON_KEY="sb_publishable_w6hgxO6LkFiNZ7tndLHfzw_ZPvrTROY";
+const SUPABASE_URL="__SUPABASE_URL__";
+const SUPABASE_ANON_KEY="__SUPABASE_ANON_KEY__";
 const APP_VERSION="9.2.0";
 
 /* ---------- 2. Utilidades generales ---------- */
