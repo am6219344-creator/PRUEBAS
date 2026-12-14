@@ -832,3 +832,88 @@ table.cpe-rev input[data-k="cuenta"]{width:10ch}
 #concarFormatoBox label.f{min-width:0;max-width:100%}
 #concarFormato{max-width:100%}
 #concarTabla input.c-cta{width:11ch;min-width:11ch}
+
+/* ---------- 25. Versión 10: encabezados delgados, inicio con cumplimiento, estado del mes, informe ---------- */
+/* encabezados delgados (los datos se ven sin bajar) */
+.page-head.con-spot{padding:8px 14px;min-height:0;box-shadow:0 0 0 1px var(--line)}
+.page-head.con-spot::before{display:none}
+.head-spot{width:40px;height:40px;border-radius:10px}.head-spot .spot{width:32px;height:32px}
+.page-head h1{font-size:1.3rem}
+.page-head .eyebrow{margin-bottom:0}
+/* barra superior: buscador y estado */
+.ctx-buscar input{width:170px;padding:6px 8px;border:1px solid var(--line);border-radius:6px;background:var(--surface);color:var(--fg);font:inherit;font-size:.85rem}
+.ctx-buscar input.bad{border-color:var(--bad)}
+.est-chip{font-weight:600;white-space:nowrap}
+button.est-btn{border:0;cursor:pointer;font:inherit;font-size:.8rem;font-weight:600}
+button.est-btn:hover{filter:brightness(.95);text-decoration:underline}
+.v-ok{color:var(--ok)}.v-warn{color:var(--warn)}.v-bad{color:var(--bad)}.v-muted{color:var(--muted)}
+.t-ok{color:var(--ok);font-weight:600}.t-bad{color:var(--bad);font-weight:600}
+/* inicio */
+.in-kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
+.in-kpi{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:12px 14px;display:flex;flex-direction:column;gap:2px;border-top:3px solid var(--line)}
+.in-kpi span{font-size:.78rem;color:var(--muted)}.in-kpi b{font-size:1.5rem;font-variant-numeric:tabular-nums;line-height:1.2}.in-kpi small{font-size:.76rem;color:var(--muted)}
+.in-kpi.bad{border-top-color:var(--bad)}.in-kpi.bad b{color:var(--bad)}.in-kpi.ok{border-top-color:var(--ok)}.in-kpi.ok b{color:var(--ok)}.in-kpi.warn{border-top-color:var(--warn)}.in-kpi.warn b{color:var(--warn)}
+.in-tbl td,.venc-tbl td{vertical-align:middle}
+.in-tbl td.num{white-space:nowrap;font-variant-numeric:tabular-nums}
+td.acc{white-space:nowrap;text-align:right}
+/* ventana de declaración y pago */
+#dlgCump{max-width:680px;width:calc(100% - 24px)}
+.dc-h{font-size:.95rem;margin:12px 0 4px;color:var(--accent)}
+.dc-tbl{width:100%;border-collapse:collapse}.dc-tbl th{font-size:.75rem;text-align:left;color:var(--muted);padding:4px}.dc-tbl td{padding:4px}
+.dc-tbl input{width:100%;padding:6px 8px;border:1px solid var(--line);border-radius:6px;font:inherit;text-align:right;background:var(--surface);color:var(--fg)}
+/* cruce con el SIRE y archivos subidos */
+.drop.drop-sm{display:flex;align-items:center;gap:8px;padding:6px 10px;min-height:0}
+.sire-res{display:flex;flex-direction:column;gap:8px;margin-top:8px}
+.sire-l{margin:4px 0 0;padding-left:18px;font-size:.82rem;columns:2;column-gap:24px}
+.alerta-ok{border-left-color:var(--ok);background:linear-gradient(90deg,var(--ok-soft),transparent 70%)}
+.cpe-arch{border:1px solid var(--line);border-radius:8px;padding:8px 10px;display:flex;flex-direction:column;gap:6px;background:var(--surface)}
+.arch-tbl td{padding:4px 8px}
+.ref-box{display:flex;flex-wrap:wrap;gap:4px;align-items:center;margin-bottom:4px;padding:4px;border-radius:6px;background:var(--sunk)}
+.ref-box.ref-falta{background:var(--bad-soft)}
+.ref-box input,.ref-box select{font:inherit;font-size:.8rem;padding:2px 4px;border:1px solid var(--line);border-radius:4px;background:var(--surface);color:var(--fg)}
+.ref-box input.falta{border-color:var(--bad)}
+.pl-liq{display:flex;flex-direction:column;gap:6px;padding:10px 12px;border:1px solid var(--line);border-radius:8px;background:var(--surface);margin-bottom:8px}
+.pl-motor{position:absolute;left:-20000px;top:0;width:1200px;height:1px;overflow:hidden}
+/* informe del mes */
+.inf-pagina{max-width:980px;padding:24px 28px;display:flex;flex-direction:column;gap:14px;--c:var(--accent)}
+.inf-cab{display:flex;align-items:center;gap:14px;border-bottom:3px solid var(--c);padding-bottom:10px}
+.inf-cab h2{margin:0;font-size:1.35rem}.inf-cab p{margin:0;color:var(--muted)}
+.inf-logo .emp-badge,.inf-logo img{max-height:52px}
+.inf-kpis{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.inf-kpi{border:1px solid var(--line);border-radius:10px;padding:12px 14px;display:flex;flex-direction:column;gap:3px}
+.inf-kpi span{font-size:.8rem;color:var(--muted)}.inf-kpi b{font-size:1.6rem;font-variant-numeric:tabular-nums}.inf-kpi small{font-size:.78rem}
+.inf-frases{background:var(--sunk);border-radius:10px;padding:12px 16px}.inf-frases h3,.inf-grid h3{margin:0 0 6px;font-size:1rem}
+.inf-frases ul{margin:0;padding-left:20px;line-height:1.7}
+.inf-frases textarea{width:100%;margin-top:8px;font:inherit;font-size:.85rem;padding:8px;border:1px solid var(--line);border-radius:6px;background:var(--surface);color:var(--fg)}
+.inf-grid{display:grid;grid-template-columns:1.6fr 1fr;gap:14px}.inf-grid>section{border:1px solid var(--line);border-radius:10px;padding:12px 14px}
+.inf-graf{width:100%;height:auto}
+.inf-ley{display:flex;gap:14px;font-size:.8rem;color:var(--muted)}.inf-ley i{display:inline-block;width:14px;height:4px;border-radius:2px;margin-right:6px;vertical-align:middle}
+.inf-sem{width:100%;border-collapse:collapse}.inf-sem td{padding:7px 4px;border-bottom:1px solid var(--line);font-size:.88rem}
+.inf-glos{border-top:1px solid var(--line);padding-top:8px;font-size:.8rem;color:var(--muted)}.inf-glos p{margin:4px 0 0}
+@media print{
+  body.imprime-informe .sidebar,body.imprime-informe .ctx-bar,body.imprime-informe .main>.section:not(#sec-informe),body.imprime-informe #sec-informe>:not(#infPagina),body.imprime-informe .no-print,body.imprime-informe .toast,body.imprime-informe .topbar{display:none!important}
+  body.imprime-informe .main{margin:0;padding:0;background:none}
+  body.imprime-informe #infPagina{box-shadow:none;border:0;max-width:none;padding:0}
+  body.imprime-informe *{-webkit-print-color-adjust:exact;print-color-adjust:exact}
+  @page{size:A4;margin:14mm}
+}
+/* celular: tablas como tarjetas */
+@media (max-width:760px){
+  .in-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .inf-kpis,.inf-grid{grid-template-columns:1fr}
+  .sire-l{columns:1}
+  .ctx-buscar{flex:1 1 100%}.ctx-buscar input{width:100%}
+  table.tarjetas-movil thead{display:none}
+  table.tarjetas-movil,table.tarjetas-movil tbody,table.tarjetas-movil tr,table.tarjetas-movil td{display:block;width:100%}
+  table.tarjetas-movil tr{border:1px solid var(--line);border-left:4px solid var(--c,var(--line));border-radius:10px;padding:8px 10px;margin-bottom:8px;background:var(--surface)}
+  table.tarjetas-movil td{border:0;padding:3px 0;text-align:left}
+  table.tarjetas-movil td[data-l]:not([data-l="Empresa"])::before{content:attr(data-l) ": ";font-size:.72rem;color:var(--muted);text-transform:uppercase;letter-spacing:.04em}
+  table.tarjetas-movil td.acc{text-align:left;padding-top:6px}
+  table.tarjetas-movil .empty-row td{border:0}
+}
+.in-tbl{font-size:.86rem}.in-tbl td:first-child{min-width:190px}.in-tbl td[data-l="Falta"]{max-width:170px}
+.acc-b{display:flex;flex-direction:column;align-items:flex-end;gap:4px}
+@media (max-width:760px){.acc-b{flex-direction:row;align-items:center;gap:10px}}
+.in-falta{margin-top:3px;max-width:200px}
+.in-tbl .chip{white-space:nowrap}
+@media (max-width:760px){table.tarjetas-movil td{background:transparent!important}.in-falta{max-width:none}}

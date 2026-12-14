@@ -22,7 +22,7 @@
    NUNCA pongas aquí la clave secreta (sb_secret_... o "service_role"). */
 const SUPABASE_URL="https://pwqiamalfnxayzdafujk.supabase.co";
 const SUPABASE_ANON_KEY="sb_publishable_w6hgxO6LkFiNZ7tndLHfzw_ZPvrTROY";
-const APP_VERSION="9.2.0";
+const APP_VERSION="10.0.0";
 
 /* ---------- 2. Utilidades generales ---------- */
 const MESES_UI=["Enero","Febrero","Marzo","Abril","Mayo","Junio","Julio","Agosto","Setiembre","Octubre","Noviembre","Diciembre"];
@@ -81,8 +81,8 @@ async function traerTodo(tabla,cols,orden){
   return out;
 }
 const empDeFila=r=>{const lv=r.jornada_lv==null?null:+r.jornada_lv,sab=r.jornada_sab==null?null:+r.jornada_sab;
-  return {ruc:r.ruc,nombre:r.nombre,alias:r.alias||"",lv,sab,porDefinir:lv==null,base31:!!r.base31,reglaBrutoVac:!!r.regla_bruto_vac,activa:r.activa!==false,color:esColor(r.color)?r.color.toLowerCase():null,logo:r.logo_path||null,actualizado:r.actualizado_en}};
-const filaDeEmp=e=>({ruc:e.ruc,nombre:e.nombre,alias:e.alias||"",jornada_lv:e.lv,jornada_sab:e.sab,base31:!!e.base31,regla_bruto_vac:!!e.reglaBrutoVac,activa:e.activa!==false,...(DB.v2?{color:esColor(e.color)?e.color.toLowerCase():null}:{})});
+  return {ruc:r.ruc,nombre:r.nombre,alias:r.alias||"",lv,sab,porDefinir:lv==null,base31:!!r.base31,reglaBrutoVac:!!r.regla_bruto_vac,activa:r.activa!==false,color:esColor(r.color)?r.color.toLowerCase():null,logo:r.logo_path||null,igvJusto:!!r.igv_justo,actualizado:r.actualizado_en}};
+const filaDeEmp=e=>({ruc:e.ruc,nombre:e.nombre,alias:e.alias||"",jornada_lv:e.lv,jornada_sab:e.sab,base31:!!e.base31,regla_bruto_vac:!!e.reglaBrutoVac,activa:e.activa!==false,...(DB.v2?{color:esColor(e.color)?e.color.toLowerCase():null}:{}),...(DB.v10?{igv_justo:!!e.igvJusto}:{})});
 
 /* Datos en memoria compartidos por todas las secciones */
 const DB={empresas:[],exportaciones:[],codigos:[],sugerencias:[],notas:[],validaciones:new Map(),user:null,v2:false,v3:false,v4:false,v5:false,v6:false,v7:false,admin:false};
@@ -286,7 +286,7 @@ if(S.ruc)useCompany(S.ruc);
 const empresa=()=>EMPRESAS.find(e=>e.ruc===S.ruc);
 
 /* ---------- helpers ---------- */
-const $=s=>document.querySelector(s);
+const RAIZ=INIT.root||document;const $=s=>RAIZ.querySelector(s)||(RAIZ!==document&&s==="#toast"?document.querySelector(s):null);
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const norm=s=>String(s??"").normalize("NFD").replace(/[\u0300-\u036f]/g,"").toUpperCase().replace(/\s+/g," ").trim();
 const num=v=>{if(typeof v==="number")return isFinite(v)?v:0;const n=parseFloat(String(v??"").replace(/,/g,""));return isFinite(n)?n:0};
@@ -1026,7 +1026,7 @@ function render(){
   $("#sObs").textContent=obsW+obsR;
   $("#cTrab").textContent=C.workers.length;$("#cTrab").className="count"+(obsW?" warn":"");
   $("#cRH").textContent=rh.length;$("#cRH").className="count"+(obsR?" warn":"");
-  document.querySelectorAll(".tabs button").forEach(b=>b.setAttribute("aria-selected",String(b.dataset.tab===S.tab)));
+  RAIZ.querySelectorAll(".tabs button").forEach(b=>b.setAttribute("aria-selected",String(b.dataset.tab===S.tab)));
   for(const t of ["trab","rh","arch","conf"])$("#v-"+t).hidden=S.tab!==t;
   if(S.tab==="trab")renderTrab(C);
   if(S.tab==="rh")renderRH(C,rh);
@@ -1192,16 +1192,16 @@ $("#months").addEventListener("click",e=>{const sb=e.target.closest("button[data
   const b=e.target.closest("button[data-m]");if(!b)return;S.month=+b.dataset.m;S.open={};render()});
 $("#months").addEventListener("change",e=>{if(e.target.id==="mesSel")setLiqPeriod(+e.target.value,null)});
 $("#year").addEventListener("change",e=>{const y=+e.target.value;if(!(y>2000))return;if(S.liq)setLiqPeriod(null,y);else{S.year=y;render()}});
-document.querySelector(".tabs").addEventListener("click",e=>{const b=e.target.closest("button[data-tab]");if(!b)return;S.tab=b.dataset.tab;render()});
+RAIZ.querySelector(".tabs").addEventListener("click",e=>{const b=e.target.closest("button[data-tab]");if(!b)return;S.tab=b.dataset.tab;render()});
 
-document.addEventListener("change",async e=>{
+RAIZ.addEventListener("change",async e=>{
   const t=e.target;
   if(t.dataset.ovs){const o=overFor(t.dataset.doc);if(t.value)o[t.dataset.ovs]=t.value;else delete o[t.dataset.ovs];save();render();return}
   if(t.dataset.ov){const o=overFor(t.dataset.doc);const v=t.value===""?null:num(t.value);if(v==null)delete o[t.dataset.ov];else o[t.dataset.ov]=v;save();render();return}
   if(t.dataset.rh){const x=(S.rh[sk()]||[]).find(r=>r.id===t.dataset.id);if(x){x[t.dataset.rh]=t.dataset.rh==="monto"?r2(num(t.value)):t.value.trim();save();render()}return}
   if(t.id==="fileRH"){const f=t.files[0];if(f)importRH(await readFile(f));return}
   if(t.dataset.cc!=null){const v=t.value.replace(/\D/g,"").slice(0,4);if(t.dataset.ccmode){S.settings.conceptsCC=S.settings.conceptsCC||{};S.settings.conceptsCC[t.dataset.cc]=v}else S.settings.concepts[t.dataset.cc]=v;save();render();return}
-  if(t.dataset.ccsheet!=null&&S.cc){S.cc.manual=[...document.querySelectorAll("[data-ccsheet]")].filter(x=>x.checked).map(x=>x.dataset.ccsheet);S.open={};render();return}
+  if(t.dataset.ccsheet!=null&&S.cc){S.cc.manual=[...RAIZ.querySelectorAll("[data-ccsheet]")].filter(x=>x.checked).map(x=>x.dataset.ccsheet);S.open={};render();return}
   if(t.id==="fileTareo"&&S.cc){const f=t.files[0];if(!f)return;let wb2;try{wb2=XLSX.read(await readFile(f),{type:"array",cellDates:true})}catch(err){toast("No se pudo leer el tareo");return}
     const tar=parseTareo(wb2);if(!tar.length){toast("No encontré una hoja de tareo con una X por día (por ejemplo «RESUMEN OCTUBRE»)");return}
     S.cc.tareo=tar;S.cc.tareoArchivo=f.name;const T=tareoActual();render();
@@ -1211,7 +1211,7 @@ document.addEventListener("change",async e=>{
   if(t.dataset.fer){S.settings.feriados[t.dataset.fer]=t.value;save();render();return}
   if(t.dataset.p4){S.settings.pens4ta=t.value;save();render();return}
 });
-document.addEventListener("click",async e=>{
+RAIZ.addEventListener("click",async e=>{
   const t=e.target.closest("button");if(!t)return;
   if(t.dataset.toggle){S.open[t.dataset.toggle]=!S.open[t.dataset.toggle];render();return}
   if(t.dataset.ccauto&&S.cc){S.cc.manual=null;render();return}
@@ -1300,6 +1300,8 @@ return {
     const sh=S.liq?(S.sheets.find(s=>s.name===S.sheetName)||S.sheets[0]):S.sheets.find(s=>s.month===S.month);
     return {ruc:S.ruc,periodo:periodKey(),archivo:$("#planillaName").textContent,wb:S.wbRef||null,hoja:sh?sh.src:null,trabajadores:C.workers.map(w=>({tipo:w.tipo,doc:w.doc,nombre:w.r.nombre,pension:w.r.pension||"",fila:w.r.row||0,lineas:w.lines.map(l=>({code:l.code,h:l.h,a:l.a}))}))};
   },
+  /* Ajustes y correcciones guardados (copia, para la liquidación de Asientos CONCAR) */
+  guardado(){return JSON.parse(JSON.stringify({ruc:S.ruc,settingsBy:S.settingsBy,over:S.over,rh:S.rh}))},
   /* Lo que tiene cargado el exportador (para la barra común de empresa y periodo) */
   estado(){return {ruc:S.ruc,cargado:!!S.sheets.length,periodo:S.sheets.length?periodKey():null}},
   /* Empresa y periodo de un Excel (para la validación SUNAT) */
@@ -1415,7 +1417,7 @@ function renderEmpresas(){
     <td class="wrap">${e.alias?e.alias.split("|").filter(Boolean).map(a=>`<span class="chip muted">${escH(a)}</span>`).join(""):"—"}</td>
     <td class="num">${e.lv==null?"—":e.lv}</td>
     <td class="num">${e.sab==null?"—":e.sab}</td>
-    <td class="wrap">${e.porDefinir?'<span class="chip warn">jornada por definir</span>':""}${e.base31?'<span class="chip info">31 días</span>':""}${e.reglaBrutoVac?'<span class="chip info">bruto / vac. pagadas</span>':""}</td>
+    <td class="wrap">${e.porDefinir?'<span class="chip warn">jornada por definir</span>':""}${e.base31?'<span class="chip info">31 días</span>':""}${e.reglaBrutoVac?'<span class="chip info">bruto / vac. pagadas</span>':""}${e.igvJusto?'<span class="chip ok">IGV Justo</span>':""}</td>
     <td class="num"><button class="linkbtn" data-ver-codigos="${e.ruc}" title="Ver o agregar códigos PDT PLAME de esta empresa">${n||"+"}</button></td>
     <td>${e.activa?'<span class="chip ok">Activa</span>':'<span class="chip muted">Inactiva</span>'}</td>
     <td><div class="row" style="gap:10px;flex-wrap:nowrap"><button class="linkbtn" data-emp-edit="${e.ruc}">Editar</button><button class="linkbtn bad" data-emp-del="${e.ruc}">Eliminar</button></div></td>
@@ -1466,7 +1468,7 @@ function abrirFormEmpresa(ruc){
   q("#feRuc").value=e?e.ruc:"";q("#feRuc").disabled=!!e;
   q("#feNombre").value=e?(e.nueva&&/^RUC \d{11}$/.test(e.nombre)?"":e.nombre):"";
   q("#feAlias").value=e?e.alias:"";q("#feLv").value=e&&e.lv!=null?e.lv:"";q("#feSab").value=e&&e.sab!=null?e.sab:"";
-  q("#feBase31").checked=!!(e&&e.base31);q("#feRegla").checked=!!(e&&e.reglaBrutoVac);q("#feActiva").value=!e||e.activa?"1":"0";
+  q("#feBase31").checked=!!(e&&e.base31);q("#feIgvJusto").checked=!!(e&&e.igvJusto);q("#feIgvJusto").closest("label").hidden=!DB.v10;q("#feRegla").checked=!!(e&&e.reglaBrutoVac);q("#feActiva").value=!e||e.activa?"1":"0";
   q("#feGuardar").textContent="Guardar empresa";
   {const usados=new Map();for(const x of DB.empresas)if(x!==e){const c=colorDe(x);usados.set(c,[...(usados.get(c)||[]),x.nombre])}
    q("#feSwatches").innerHTML=PALETA_FAMILIAS.map(([n,ts])=>`<div class="sw-fam" role="group" aria-label="${n}">${ts.map((c,i)=>{const u=usados.get(c);return `<button type="button" class="swatch${u?" usado":""}" style="--c:${c}" data-swatch="${c}" title="${n} ${TONOS[i]} · ${c.toUpperCase()}${u?` · lo usa ${escH(u.join(", "))}`:""}" aria-label="${n} ${TONOS[i]}${u?", en uso":""}" aria-pressed="false"></button>`}).join("")}</div>`).join("");}
@@ -1495,7 +1497,7 @@ async function guardarEmpresa(ev){
     a.textContent="El dígito verificador de este RUC no coincide. Revisa el número; si es correcto, vuelve a pulsar «Guardar de todos modos».";
     q("#feGuardar").textContent="Guardar de todos modos";return;
   }
-  const datos={ruc:empEditando?empEditando.ruc:ruc,nombre,alias,lv,sab,base31:q("#feBase31").checked,reglaBrutoVac:q("#feRegla").checked,activa:q("#feActiva").value==="1",color};
+  const datos={ruc:empEditando?empEditando.ruc:ruc,nombre,alias,lv,sab,base31:q("#feBase31").checked,reglaBrutoVac:q("#feRegla").checked,activa:q("#feActiva").value==="1",color,igvJusto:q("#feIgvJusto").checked};
   const btn=q("#feGuardar");btn.disabled=true;
   try{
     const fila=filaDeEmp(datos);
@@ -1554,7 +1556,7 @@ function renderHistorial(){
     <td class="wrap" style="min-width:140px;max-width:260px">${escH(x.nota||"")||'<span class="note">—</span>'}</td>
     <td class="note">${fechaHora(x.actualizado_en)}</td>
     <td><div class="row" style="gap:10px;flex-wrap:nowrap"><button class="linkbtn" data-hist-edit="${x.id}">Editar</button><button class="linkbtn bad" data-hist-del="${x.id}">Eliminar</button></div></td>
-  </tr>`}).join(""):`<tr class="empty-row"><td colspan="12">${DB.exportaciones.length?"Ningún registro coincide con los filtros.":"Aún no hay exportaciones. Se registran solas al descargar el ZIP en «Exportar PLAME»."}</td></tr>`;
+  </tr>`}).join(""):`<tr class="empty-row"><td colspan="12">${DB.exportaciones.length?"Ningún registro coincide con los filtros.":"Aún no hay exportaciones. Se registran solas al descargar el ZIP en «Liquidación y PLAME»."}</td></tr>`;
   const s=k=>l.reduce((a,x)=>a+(+x[k]||0),0);
   q("#histPie").innerHTML=l.length?`<tr><th colspan="2">Totales de la selección</th><th class="num">${s("trabajadores")}</th><th class="num">${money(s("ingresos"))}</th><th class="num">${money(s("renta_quinta"))}</th><th class="num">${s("recibos")}</th><th class="num">${s("observaciones")}</th><th colspan="5"></th></tr>`:"";
 }
@@ -1890,7 +1892,7 @@ function clasificar(x){
 }
 const resultadoDe=f=>{const p=paraSunat(f);if(p.motivo)return {resultado:"no_validable",detalle:p.motivo};const g0=DB.validaciones.get(p.clave),g=cpeVigenteEn(g0,f,VAL.libros[f.libro],x=>x);return g||{resultado:"pendiente",detalle:"",cambio:!!g0}};
 
-/* Cargar una liquidación o un registro de CONCAR en esta sección (desde aquí o desde «Exportar PLAME»).
+/* Cargar una liquidación o un registro de CONCAR en esta sección (desde aquí o desde «Liquidación y PLAME»).
    Si es la misma empresa y periodo, se combinan: por ejemplo, primero el registro de ventas y luego el de compras. */
 function cargarLibroValidacion(wb,archivo,emp,per){
   const {res,hojas}=leerRegistros(wb,archivo);
@@ -2409,7 +2411,7 @@ function rcDesdeLibro(filas,{archivo,hoja,ruc,periodo,razon}){
   return {hoja:hoja||"COMPRAS",ruc:ruc||"",razon:razon||"",periodo:periodo||"",moneda:"",etiquetas:[],filas:fs,problemas:fs.filter(f=>f.falta.length).map(f=>`Fila ${f.fila}: falta ${f.falta.join(", ")}`),
     primeraFila:fs.length?fs[0].fila:0,archivo,cargadoEn:ahoraTxt(),tam:0,fuente:"liquidacion"};
 }
-/* la liquidación cargada en «Exportar PLAME» o en «Validación de Ventas» trae sus compras aquí,
+/* la liquidación cargada en «Liquidación y PLAME» o en «Validación de Ventas» trae sus compras aquí,
    salvo que ya se haya cargado a mano un Registro de Compras */
 function rcUsarLiquidacion(filas,meta){
   if(!filas.length)return false;
@@ -4343,7 +4345,7 @@ async function cargarComprobantes(files,libro){
   const C=CON.docs[libro]||(CON.docs[libro]={ruc,lista:[],omitidos:[],mapear:null});if(C.ruc!==ruc){C.ruc=ruc;C.lista=[];C.omitidos=[]}
   CON.leyendo={libro,hechos:0,total:files.length};renderConcar();
   for(const f of files){
-    try{const r=await leerUnArchivo(f.name,f,libro);for(const x of r){if(x.mapear){C.mapear=x.mapear;continue}if(x.omitido!=null){C.omitidos.push(x);continue}
+    try{const r=await leerUnArchivo(f.name,f,libro);for(const x of r){if(x.mapear){C.mapear={...x.mapear,paquete:f.name};continue}if(x.omitido!=null){C.omitidos.push({...x,paquete:f.name});continue}x.paquete=f.name;
       const dup=C.lista.find(y=>y.tipo===x.tipo&&y.serie===x.serie&&y.numero===x.numero&&(libro==="ventas"||y.emisorRuc===x.emisorRuc));
       if(dup){if(rangoFuente(x.fuente)>rangoFuente(dup.fuente))Object.assign(dup,{...x,id:dup.id});else C.omitidos.push({archivo:x.archivo,omitido:`repetido: ${x.serie}-${x.numero} ya está cargado (${dup.archivo})`});continue}
       C.lista.push(x)}}
@@ -4372,7 +4374,7 @@ async function aplicarMapeo(libro){
   const mapa={};qa("#cpeMapeo [data-map]").forEach(s=>{mapa[s.dataset.map]=s.value});
   const faltan=REG_CAMPOS.filter(([k,,req])=>req&&!mapa[k]&&!(k==="serie"&&mapa.numero)&&!(k==="numero"&&mapa.serie));if(faltan.length){aviso(`Falta elegir: ${faltan.map(f=>f[1]).join(", ")}`);return}
   if(DB.v9sql&&q("#cpeMapeoGuardar").checked){const {error}=await sb.from("formatos_registro").upsert([{ruc_empresa:C.ruc,firma:M.firma,nombre:M.hoja,mapa}],{onConflict:"ruc_empresa,firma"});if(!error)(FMT_REG.porRuc[C.ruc]=FMT_REG.porRuc[C.ruc]||{})[M.firma]={nombre:M.hoja,mapa};else aviso(mensajeError(error))}
-  const docs=leerRegistroDocs(M.wb,M.archivo||M.hoja,libro,{...mapa,_hoja:M.hoja,_fila:M.fila}).filter(x=>!x.omitido&&!x.mapear);C.mapear=null;C.lista.push(...docs);completarNombres(C,libro);for(const d of C.lista)revisarDoc(d,libro,C.ruc);
+  const docs=leerRegistroDocs(M.wb,M.archivo||M.hoja,libro,{...mapa,_hoja:M.hoja,_fila:M.fila}).filter(x=>!x.omitido&&!x.mapear);for(const d of docs)d.paquete=M.paquete||M.archivo||M.hoja;C.mapear=null;C.lista.push(...docs);completarNombres(C,libro);for(const d of C.lista)revisarDoc(d,libro,C.ruc);
   const per=modaPeriodo(C.lista);if(per)C.periodo=per;aviso(`${docs.length} comprobante(s) leídos del registro`);renderConcar();
 }
 
@@ -4575,7 +4577,7 @@ function renderConcar(){
       :`Sube los comprobantes (PDF, XML, fotos o un ZIP), la propuesta del SIRE o el registro de la facturadora, o carga el registro en <button class="linkbtn" data-go="${t==="ventas"?"sunat":"compras"}">${t==="ventas"?"Validación de Ventas":"Validación de Compras"}</button>.`;
     renderCpePanel(t);
     if(t==="compras"){q("#concarFormato").value=formatoCompras(ruc);q("#concarMasivoCtas").checked=llenarCuentasMasivo(ruc);q("#concarMasivoCtasBox").hidden=formatoCompras(ruc)!=="masivo"}}
-  else if(t==="planilla"){const a=planillaDatos();org.innerHTML=a?`Planilla de <b>${escH(e?e.nombre:a.ruc)}</b> · ${perLabel(a.periodo)} · ${a.trabajadores.length} trabajador(es) · desde «Exportar PLAME».`:`Carga la liquidación en <button class="linkbtn" data-go="exportar">Exportar PLAME</button>.`;renderPlanillaPanel(ruc,a)}
+  else if(t==="planilla"){const a=planillaDatos();org.innerHTML=a?`Planilla de <b>${escH(e?e.nombre:a.ruc)}</b> · ${perLabel(a.periodo)} · ${a.trabajadores.length} trabajador(es) · desde «Liquidación y PLAME».`:`Carga la liquidación en <button class="linkbtn" data-go="exportar">Exportar PLAME</button>.`;renderPlanillaPanel(ruc,a)}
   else org.innerHTML=CON.bancos?`Extracto <b>${escH(CON.bancos.archivo)}</b> · ${CON.bancos.movs.length} movimiento(s). Se emparejan con las ventas y compras cargadas${CON.pendientes.length?` y ${CON.pendientes.length} comprobante(s) pendientes`:""}.`:"Sube el extracto del banco (Excel o CSV) de la empresa de la barra de arriba.";
   q("#concarNum").value=t==="planilla"&&CON.plSub==="bbss"?CON.numBbss:CON.num;
   q("#concarNumEtq").firstChild.textContent=t==="planilla"?(CON.plSub==="bbss"?"Número de comprobante (beneficios sociales)":"Número de comprobante (planilla)"):"Primer número de comprobante";
@@ -5131,7 +5133,7 @@ function renderNotas(){
   const recs=NOTAS.ruc?recomendaciones(NOTAS.ruc,NOTAS.periodo):[];
   const cargado=(VAL.ruc===NOTAS.ruc&&VAL.periodo===NOTAS.periodo)||(()=>{const o=ENGINE&&ENGINE.observaciones();return o&&o.ruc===NOTAS.ruc&&o.periodo===NOTAS.periodo})();
   NOTAS.recs=recs;
-  q("#recLista").innerHTML=!NOTAS.ruc?`<p class="note">Elige una empresa y un periodo.</p>`:!cargado&&!recs.length?`<p class="note">Carga la liquidación de este periodo en «Exportar PLAME», o sus registros en «Validación de Ventas» o «Validación de Compras», para ver recomendaciones automáticas.</p>`:recs.map((r,i)=>`<div class="rec rec-${r.nivel}">
+  q("#recLista").innerHTML=!NOTAS.ruc?`<p class="note">Elige una empresa y un periodo.</p>`:!cargado&&!recs.length?`<p class="note">Carga la liquidación de este periodo en «Liquidación y PLAME», o sus registros en «Validación de Ventas» o «Validación de Compras», para ver recomendaciones automáticas.</p>`:recs.map((r,i)=>`<div class="rec rec-${r.nivel}">
     <div class="rec-head"><b>${escH(r.titulo)}</b>${DB.v4?`<button class="linkbtn" type="button" data-rec-guardar="${i}">Guardar como recomendación</button>`:""}</div>
     <p>${escH(r.texto)}</p>${r.detalle.length?`<details><summary>${r.detalle.length} detalle(s)</summary><ul>${r.detalle.slice(0,40).map(d=>`<li>${escH(d)}</li>`).join("")}${r.detalle.length>40?`<li>… y ${r.detalle.length-40} más</li>`:""}</ul></details>`:""}</div>`).join("")||`<p class="note">Sin recomendaciones para este periodo.</p>`;
   /* comentarios guardados */
@@ -5576,8 +5578,9 @@ async function copiaSeguridad(){
     const vcomp=DB.v5?await traerTodo("validaciones_compras","*","id"):[];
     const [spar,scro,scod,flu]=DB.v6?await Promise.all([traerTodo("sunat_parametros","*","id"),traerTodo("sunat_cronograma","*","periodo"),traerTodo("sunat_codigos","*","tabla"),traerTodo("flujo_mensual","*","periodo")]):[[],[],[],[]];
     const [ccta,tcam]=DB.v7?await Promise.all([traerTodo("cuentas_concar","*","id"),traerTodo("tipo_cambio","*","fecha")]):[[],[]];
+    const cump=DB.v10?await traerTodo("cumplimiento","*","id"):[];
     const [pcta,ccos,tcc,freg]=DB.v9sql?await Promise.all([traerTodo("plan_cuentas","*","id"),traerTodo("centros_costo","*","id"),traerTodo("trabajador_cc","*","id"),traerTodo("formatos_registro","*","id")]):[[],[],[],[]];
-    descargar(new Blob([JSON.stringify({generado:new Date().toISOString(),version:APP_VERSION,empresas:emp,configuracion_empresa:cfg,ajustes_periodo:aj,exportaciones:exp,codigos_plame:cod,validaciones_cpe:val,sugerencias:sug,notas_periodo:notas,validaciones_compras:vcomp,sunat_parametros:spar,sunat_cronograma:scro,sunat_codigos:scod,flujo_mensual:flu,cuentas_concar:ccta,tipo_cambio:tcam,plan_cuentas:pcta,centros_costo:ccos,trabajador_cc:tcc,formatos_registro:freg},null,2)],{type:"application/json"}),`copia_inorder_plame_${new Date().toISOString().slice(0,10)}.json`);
+    descargar(new Blob([JSON.stringify({generado:new Date().toISOString(),version:APP_VERSION,empresas:emp,configuracion_empresa:cfg,ajustes_periodo:aj,exportaciones:exp,codigos_plame:cod,validaciones_cpe:val,sugerencias:sug,notas_periodo:notas,validaciones_compras:vcomp,sunat_parametros:spar,sunat_cronograma:scro,sunat_codigos:scod,flujo_mensual:flu,cuentas_concar:ccta,tipo_cambio:tcam,plan_cuentas:pcta,centros_costo:ccos,trabajador_cc:tcc,formatos_registro:freg,cumplimiento:cump},null,2)],{type:"application/json"}),`copia_inorder_plame_${new Date().toISOString().slice(0,10)}.json`);
     aviso("Copia de seguridad descargada");setPref("ultimaCopia",new Date().toISOString());renderMantenimiento();
   }catch(err){aviso(mensajeError(err))}
 }
@@ -5591,6 +5594,403 @@ async function cambiarClave(ev){
   if(error)return err(/different from the old/i.test(error.message)?"La nueva contraseña debe ser distinta de la actual.":mensajeError(error));
   q("#pwForm").reset();aviso("Contraseña actualizada");
 }
+
+/* ---------- 11. Versión 10: inicio con cumplimiento, declaración y pago, IGV Justo, vencimientos, informe del mes ---------- */
+const CUMP={filas:new Map()};
+const kC=(ruc,per)=>`${ruc}|${per}`;
+const nN=v=>+v||0;
+function perMas(per,n){let y=+per.slice(0,4),m=+per.slice(4)+n;while(m>12){m-=12;y++}while(m<1){m+=12;y--}return `${y}${p2(m)}`}
+async function cargarV10(){
+  DB.v10=false;CUMP.filas=new Map();
+  try{const filas=await traerTodo("cumplimiento","*","id");DB.v10=true;for(const r of filas)CUMP.filas.set(kC(r.ruc_empresa,r.periodo),r)}
+  catch(err){if(esFaltaTabla(err)){DB.v10=false;return}throw err}
+}
+const cumpDe=(ruc,per)=>CUMP.filas.get(kC(ruc,per))||null;
+function pagosDe(c){
+  if(!c)return {pagar:0,pagado:0,pend:0,igvPost:0,pendTotal:0};
+  const pagar=r2c(nN(c.igv_pagar)+nN(c.renta_pagar)+nN(c.planilla_pagar)),pagado=r2c(nN(c.igv_pagado)+nN(c.renta_pagado)+nN(c.planilla_pagado));
+  const igvPost=c.igv_justo?Math.max(0,r2c(nN(c.igv_pagar)-nN(c.igv_pagado))):0;
+  const pendTotal=Math.max(0,r2c(pagar-pagado));
+  return {pagar,pagado,igvPost,pendTotal,pend:Math.max(0,r2c(pendTotal-igvPost))};
+}
+function igvJustoVence(ruc,per){const p3=perMas(per,3);return {per:p3,fecha:vencimiento(ruc,p3)}}
+const igvJustoTxt=(ruc,per)=>{const v=igvJustoVence(ruc,per);return v.fecha?fechaCorta(v.fecha):`con el vencimiento de ${perLabel(v.per).toLowerCase()}`};
+const igvJustoCorto=(ruc,per)=>{const v=igvJustoVence(ruc,per);return v.fecha?`hasta ${fechaCorta(v.fecha)}`:`con vto. de ${MESES_UI[+v.per.slice(4)-1].slice(0,3).toLowerCase()} ${v.per.slice(0,4)}`};
+/* Estado del mes (reemplaza los círculos 1 a 5) */
+function estadoMes(ruc,per){
+  const c=cumpDe(ruc,per),x=DB.exportaciones.find(z=>z.ruc===ruc&&z.periodo===per);
+  const ps=pasosDe(ruc,per),P=pagosDe(c);
+  const dec=!!(c&&c.pdt_estado==="declarado"),plame=!!(x&&x.estado==="declarado")||!!(c&&c.sin_plame);
+  if(dec){
+    if(P.pend>0.004)return {k:"pagar",cls:"warn",txt:"Declarado, falta pagar",falta:`Pagar S/ ${money(P.pend)}`};
+    if(!plame)return {k:"plame",cls:"warn",txt:"Declarado, falta PLAME",falta:x?"Declarar el PLAME":"Generar y declarar el PLAME"};
+    return {k:"cerrado",cls:"ok",txt:"Cerrado",falta:P.igvPost>0.004?`IGV postergado: S/ ${money(P.igvPost)} (${igvJustoTxt(ruc,per)})`:"Listo"};
+  }
+  if(c&&c.espera)return {k:"espera",cls:"muted",txt:"Esperando al cliente",falta:c.espera_nota||"Información del mes"};
+  const ok=p=>p.estado==="listo";
+  if(ok(ps[0])&&ok(ps[1])&&ok(ps[2]))return {k:"listo",cls:"warn",txt:"Listo para declarar",falta:"Presentar el PDT 621"};
+  if(ps.slice(0,4).some(p=>p.estado!=="pendiente")||c){
+    const f=!ok(ps[0])&&ps[0].estado==="pendiente"?"Liquidación del mes":ps[1].estado==="alertas"?"Revisar alertas de ventas":!ok(ps[1])?"Validar ventas":ps[2].estado==="alertas"?"Revisar alertas de compras":"Validar compras";
+    return {k:"proceso",cls:"info",txt:"En proceso",falta:f};
+  }
+  return {k:"espera",cls:"muted",txt:"Esperando al cliente",falta:"Información del mes"};
+}
+const pillEstado=(st,extra)=>`<span class="chip ${st.cls} est-chip"${extra||""}>${escH(st.txt)}</span>`;
+function plazoTxt(ven,dec){
+  if(!ven)return ["muted","sin fecha"];if(dec)return ["ok","declarado"];
+  const d=diasHasta(ven);return d<0?["bad",`venció hace ${-d} día${-d===1?"":"s"}`]:d===0?["bad","vence hoy"]:d===1?["bad","mañana"]:d<=3?["bad",`en ${d} días`]:d<=7?["warn",`en ${d} días`]:["ok",`en ${d} días`];
+}
+/* ---- Inicio ---- */
+const INI={filtro:"todas",orden:"vence"};
+function filasCartera(per){
+  return DB.empresas.filter(e=>e.activa).map(e=>{const c=cumpDe(e.ruc,per),ven=vencimiento(e.ruc,per),st=estadoMes(e.ruc,per),P=pagosDe(c);return {e,c,ven,st,P,dec:!!(c&&c.pdt_estado==="declarado")}});
+}
+function renderInicio(){
+  if(!DB.user||!q("#inTabla"))return;
+  const per=periodoPanel();
+  q("#inTitulo").textContent=`Inicio · ${perLabel(per)}`;
+  q("#inV10").hidden=!!DB.v10;
+  const F=filasCartera(per);
+  const porDec=F.filter(f=>!f.dec),urg=porDec.filter(f=>f.ven&&diasHasta(f.ven)<=3),venc=urg.filter(f=>diasHasta(f.ven)<0);
+  const pend=r2c(F.reduce((s,f)=>s+f.P.pend,0)),post=r2c(F.reduce((s,f)=>s+f.P.igvPost,0)),esp=F.filter(f=>f.st.k==="espera").length;
+  const prox=porDec.filter(f=>f.ven&&diasHasta(f.ven)>3).sort((a,b)=>a.ven.localeCompare(b.ven))[0];
+  const nProx=prox?porDec.filter(f=>f.ven===prox.ven).length:0;
+  const card=(t,v,s,cl)=>`<div class="in-kpi${cl?" "+cl:""}"><span>${t}</span><b>${v}</b><small>${s}</small></div>`;
+  q("#inKpis").innerHTML=card("Por declarar",porDec.length,`de ${F.length} empresas`)
+    +card("Vencen en 3 días o menos",urg.length,urg.length?(venc.length?`${venc.length} ya vencida(s)`:"revisar hoy"):prox?`próximo: ${fechaCorta(prox.ven)} (${nProx} empresa${nProx===1?"":"s"})`:"sin vencimientos cercanos",urg.length?"bad":"ok")
+    +card("Tributos por pagar",`S/ ${money(pend)}`,`IGV + renta + planilla${post>0.004?` · S/ ${money(post)} de IGV postergado`:""}`)
+    +card("Esperando al cliente",esp,"falta información",esp?"warn":"");
+  let L=F.slice();
+  if(INI.filtro==="declarar")L=L.filter(f=>!f.dec);else if(INI.filtro==="pagar")L=L.filter(f=>f.P.pend>0.004);else if(INI.filtro==="igvjusto")L=L.filter(f=>f.c&&f.c.igv_justo);else if(INI.filtro==="espera")L=L.filter(f=>f.st.k==="espera");
+  L.sort(INI.orden==="monto"?(a,b)=>(b.P.pendTotal-a.P.pendTotal)||a.e.nombre.localeCompare(b.e.nombre):INI.orden==="nombre"?(a,b)=>a.e.nombre.localeCompare(b.e.nombre):(a,b)=>(a.st.k==="cerrado")-(b.st.k==="cerrado")||String(a.ven||"9").localeCompare(String(b.ven||"9"))||a.e.nombre.localeCompare(b.e.nombre));
+  q("#inCumpNota").textContent=`${L.length} de ${F.length} empresa(s)${REF.cronograma.some(c=>c.periodo===per)?"":" · este periodo no tiene fechas en Tablas SUNAT"}`;
+  q("#inTabla").innerHTML=L.length?L.map(({e,c,ven,st,P,dec})=>{const [pc,pt]=plazoTxt(ven,dec);const col=colorDe(e);
+    const pago=!c||P.pagar<0.005?(dec?`<span class="chip ok">Sin pago</span>`:'<span class="note">—</span>'):P.pendTotal<0.005?`<span class="chip ok">Pagado</span>`:P.pend<0.005?`<span class="chip ok">Pagado</span><div class="note">IGV postergado</div>`:P.pagado>0.004?`<span class="chip warn">Parcial</span><div class="note">falta S/ ${money(P.pend)}</div>`:`<span class="chip bad">Pendiente</span>`;
+    const ij=c&&c.igv_justo?`<span class="chip ok" title="El IGV de este periodo se paga ${escH(igvJustoTxt(e.ruc,per))}">Sí · IGV ${escH(igvJustoCorto(e.ruc,per))}</span>`:'<span class="chip muted">No</span>';
+    return `<tr class="emp-row" style="--c:${col}">
+      <td data-l="Empresa" class="wrap"><div class="emp-cell">${punto(col)}<div><b>${escH(e.nombre)}</b><div class="note mono">${e.ruc}</div></div></div></td>
+      <td data-l="Vence">${ven?escH(fechaCorta(ven)):"—"}<div class="note v-${pc}">${escH(pt)}</div></td>
+      <td data-l="PDT 621">${dec?`<span class="chip ok">Declarado</span><div class="note">${c.pdt_fecha?escH(fechaCorta(c.pdt_fecha)):""}${c.pdt_orden?` · N.° ${escH(c.pdt_orden)}`:""}</div>`:`<span class="chip ${ven&&diasHasta(ven)<0?"bad":"warn"}">Pendiente</span>`}</td>
+      <td data-l="A pagar" class="num">${c&&P.pagar>0.004?`S/ ${money(P.pagar)}`:'<span class="note">—</span>'}</td>
+      <td data-l="Pago">${pago}</td>
+      <td data-l="IGV Justo">${ij}</td>
+      <td data-l="Estado" class="wrap">${pillEstado(st)}<div class="note in-falta">${escH(st.falta)}</div></td>
+      <td class="acc"><div class="acc-b"><button type="button" class="btn ghost sm" data-cump="${e.ruc}"${DB.v10?"":" disabled title=\"Ejecuta supabase_actualizacion_v10.sql\""}>Registrar</button><button type="button" class="linkbtn" data-ctx-ir="${e.ruc}">Trabajar</button></div></td></tr>`}).join("")
+    :`<tr class="empty-row"><td colspan="8">No hay empresas con este filtro.</td></tr>`;
+  renderVencimientos();
+}
+/* ---- Ventana: declaración, pago e IGV Justo ---- */
+let CUMP_ED=null;
+function abrirCump(ruc,per){
+  if(!DB.v10){aviso("Ejecuta supabase_actualizacion_v10.sql en Supabase para registrar declaraciones y pagos");return}
+  per=per||periodoPanel();const e=DB.empresas.find(x=>x.ruc===ruc);if(!e)return;
+  const c=cumpDe(ruc,per)||{pdt_estado:"pendiente",igv_justo:!!e.igvJusto};CUMP_ED={ruc,per};
+  q("#dcTitulo").textContent=`Declaración y pago · ${e.nombre} · ${perLabel(per)}`;
+  const v=(id,x)=>{q(id).value=x==null?"":x};
+  v("#dcEstado",c.pdt_estado||"pendiente");v("#dcFecha",c.pdt_fecha||"");v("#dcOrden",c.pdt_orden||"");
+  v("#dcVentas",c.ventas);v("#dcCompras",c.compras);
+  for(const t of ["igv","renta","planilla"]){v(`#dc_${t}_pagar`,c[t+"_pagar"]?+c[t+"_pagar"]:"");v(`#dc_${t}_pagado`,c[t+"_pagado"]?+c[t+"_pagado"]:"")}
+  v("#dcFechaPago",c.fecha_pago||"");q("#dcIgvJusto").checked=!!c.igv_justo;q("#dcSinPlame").checked=!!c.sin_plame;
+  v("#dcDetr",c.detracciones||"");v("#dcDeuda",c.deuda_sunat||"");q("#dcEspera").checked=!!c.espera;v("#dcEsperaNota",c.espera_nota||"");
+  q("#dcErr").hidden=true;actualizarDc();q("#dlgCump").showModal();q("#dcEstado").focus();
+}
+function actualizarDc(){
+  if(!CUMP_ED)return;const {ruc,per}=CUMP_ED;
+  q("#dcFechaBox").hidden=q("#dcEstado").value!=="declarado";
+  const j=q("#dcIgvJusto").checked;q("#dcIgvJustoNota").textContent=j?`El IGV de ${perLabel(per).toLowerCase()} se paga ${igvJustoTxt(ruc,per).startsWith("con ")?igvJustoTxt(ruc,per):"hasta el "+igvJustoTxt(ruc,per)}. La página no evalúa los requisitos; solo registra que se acogió.`:"";
+  q("#dcEsperaNotaBox").hidden=!q("#dcEspera").checked;
+  const n=id=>montoTxt(q(id).value);const pagar=["igv","renta","planilla"].reduce((s,t)=>s+(n(`#dc_${t}_pagar`)||0),0),pagado=["igv","renta","planilla"].reduce((s,t)=>s+(n(`#dc_${t}_pagado`)||0),0);
+  q("#dcTotales").textContent=`A pagar S/ ${money(pagar)} · pagado S/ ${money(pagado)}${pagar-pagado>0.004?` · falta S/ ${money(pagar-pagado)}`:""}`;
+}
+async function guardarCump(ev){
+  ev.preventDefault();if(!CUMP_ED)return;const {ruc,per}=CUMP_ED;const err=q("#dcErr");err.hidden=true;
+  const num=id=>{const t=String(q(id).value||"").trim();if(!t)return {v:0,ok:true};const n=montoTxt(t);return {v:isNaN(n)?0:r2c(n),ok:!isNaN(n)&&n>=0}};
+  const opt=id=>{const t=String(q(id).value||"").trim();if(!t)return {v:null,ok:true};const n=montoTxt(t);return {v:isNaN(n)?null:r2c(n),ok:!isNaN(n)}};
+  const est=q("#dcEstado").value,fecha=q("#dcFecha").value||null,orden=q("#dcOrden").value.trim();
+  const malos=[];const fila={ruc_empresa:ruc,periodo:per,pdt_estado:est,pdt_fecha:est==="declarado"?fecha:null,pdt_orden:est==="declarado"?orden.slice(0,20):"",
+    fecha_pago:q("#dcFechaPago").value||null,igv_justo:q("#dcIgvJusto").checked,sin_plame:q("#dcSinPlame").checked,detracciones:q("#dcDetr").value,deuda_sunat:q("#dcDeuda").value,
+    espera:q("#dcEspera").checked,espera_nota:q("#dcEspera").checked?q("#dcEsperaNota").value.trim().slice(0,120):"",actualizado_por:DB.user.email||""};
+  for(const [k,id] of [["ventas","#dcVentas"],["compras","#dcCompras"]]){const x=opt(id);if(!x.ok)malos.push(k);fila[k]=x.v}
+  for(const t of ["igv","renta","planilla"])for(const s of ["pagar","pagado"]){const x=num(`#dc_${t}_${s}`);if(!x.ok)malos.push(`${t} ${s}`);fila[`${t}_${s}`]=x.v}
+  if(malos.length){err.textContent=`Revisa los importes: ${malos.join(", ")} (números sin signo negativo).`;err.hidden=false;return}
+  if(est==="declarado"&&!fecha){err.textContent="Escribe la fecha de presentación del PDT 621.";err.hidden=false;return}
+  const b=q("#dcGuardar");b.disabled=true;
+  const {data,error}=await sb.from("cumplimiento").upsert([fila],{onConflict:"ruc_empresa,periodo"}).select();
+  b.disabled=false;
+  if(error){err.textContent=mensajeError(error);err.hidden=false;return}
+  CUMP.filas.set(kC(ruc,per),(data&&data[0])||{...cumpDe(ruc,per),...fila});
+  q("#dlgCump").close();aviso("Declaración y pago guardados");
+  renderInicio();renderCtx();if(CTX.sec==="informe")renderInforme();
+}
+/* ---- Vencimientos (sección propia) ---- */
+renderVencimientos=function(){
+  if(!DB.user||!q("#dashVencTabla"))return;
+  const per=periodoPanel();const F=filasCartera(per).sort((a,b)=>(a.st.k==="cerrado")-(b.st.k==="cerrado")||String(a.ven||"9").localeCompare(String(b.ven||"9"))||a.e.nombre.localeCompare(b.e.nombre));
+  const pend=F.filter(f=>!f.dec);
+  q("#dashVencNote").textContent=`${perLabel(per)} · ${pend.length} de ${F.length} empresa(s) por declarar${REF.cronograma.some(c=>c.periodo===per)?"":" · este periodo no tiene fechas en Tablas SUNAT"}`;
+  q("#dashVencTabla").innerHTML=F.length?F.map(({e,c,ven,st,dec})=>{const [pc,pt]=plazoTxt(ven,dec);const col=colorDe(e);return `<tr class="emp-row" style="--c:${col}">
+    <td data-l="Empresa" class="wrap"><div class="emp-cell">${punto(col)}<div><b>${escH(e.nombre)}</b><div class="note mono">${e.ruc}</div></div></div></td>
+    <td data-l="Dígito" class="num mono">${e.ruc.slice(-1)}</td><td data-l="Vence">${ven?escH(fechaLarga(ven)):"—"}<div><span class="chip ${pc} sem-chip"><i class="sem ${pc}"></i>${escH(pt)}</span></div></td>
+    <td data-l="Estado">${pillEstado(st,` title="${escH(pasosDe(e.ruc,per).map(p=>`${p.n} · ${p.titulo}: ${PASO_TXT[p.estado]}`).join("\n"))}"`)}</td>
+    <td data-l="Falta" class="wrap note">${escH(st.falta)}</td>
+    <td data-l="IGV Justo">${c&&c.igv_justo?`<span class="chip ok" title="El IGV de este periodo se paga ${escH(igvJustoTxt(e.ruc,per))}">Sí · IGV ${escH(igvJustoCorto(e.ruc,per))}</span>`:'<span class="chip muted">No</span>'}</td>
+    <td class="acc"><button class="linkbtn" type="button" data-ctx-ir="${e.ruc}">Trabajar</button></td></tr>`}).join(""):`<tr class="empty-row"><td colspan="7">No hay empresas activas.</td></tr>`;
+  const mas=q("#dashVencMas");if(mas)mas.hidden=true;
+  const urg=pend.filter(f=>f.ven&&diasHasta(f.ven)<=3);const al=q("#dashAlertaVenc");al.hidden=!urg.length;
+  if(urg.length)al.innerHTML=`<b>${urg.length} empresa(s) vencidas o por vencer en 3 días o menos (${escH(perLabel(per))}):</b> ${urg.map(f=>`${escH(f.e.nombre)} (${escH(plazoTxt(f.ven,false)[1])})`).join(", ")}.`;
+};
+/* ---- Barra superior: estado del mes, días al vencimiento y buscador ---- */
+const renderCtx0=renderCtx;
+renderCtx=function(){
+  renderCtx0();
+  if(!DB.user||!CTX.listo||!q("#ctxPasos"))return;
+  const ven=vencimiento(CTX.ruc,CTX.periodo),vb=q("#ctxVence");
+  if(CTX.ruc&&ven){const c=cumpDe(CTX.ruc,CTX.periodo);const [pc,pt]=plazoTxt(ven,!!(c&&c.pdt_estado==="declarado"));vb.innerHTML=`${escH(fechaCorta(ven))} <small class="v-${pc}">· ${escH(pt)}</small>`;vb.className=""}
+  q("#ctxPasos").innerHTML=CTX.ruc?(()=>{const st=estadoMes(CTX.ruc,CTX.periodo);return `<button type="button" class="chip ${st.cls} est-chip est-btn" data-cump="${CTX.ruc}" title="${escH(st.falta)} · clic para registrar la declaración y el pago">${escH(st.txt)}</button>`})():'<span class="note">Elige una empresa</span>';
+  const dl=q("#ctxBuscarLista");if(dl&&dl.dataset.n!==String(DB.empresas.length)){dl.innerHTML=DB.empresas.filter(e=>e.activa).map(e=>`<option value="${escH(e.nombre)} · ${e.ruc}">`).join("");dl.dataset.n=String(DB.empresas.length)}
+};
+function buscarEmpresa(t){
+  t=String(t||"").trim();if(!t)return null;const d=t.replace(/\D/g,"");
+  const m=t.match(/(\d{11})\s*$/);if(m){const e=DB.empresas.find(x=>x.ruc===m[1]);if(e)return e}
+  const act=DB.empresas.filter(e=>e.activa);
+  if(d.length>=3){const r=act.filter(e=>e.ruc.includes(d));if(r.length===1)return r[0]}
+  const n=sinTildes(t).toUpperCase();const r=act.filter(e=>sinTildes(e.nombre).toUpperCase().includes(n)||sinTildes(e.alias||"").toUpperCase().includes(n));
+  return r.length===1?r[0]:null;
+}
+/* ---- Validación de Ventas: quitar archivo ---- */
+function valLimpiar(){
+  VAL.libros={ventas:[],compras:[]};VAL.hojas={};VAL.archivos={};VAL.wb=null;VAL.archivo="";VAL.txtBloques=[];VAL.txtResultado="";SIRE.ventas=null;
+  VAL.ruc=CTX.ruc;VAL.periodo=CTX.periodo;q("#sunatFile").value="";renderSunat();aviso("Archivo quitado");
+}
+/* ---- Cruce con la propuesta del SIRE ---- */
+const SIRE={ventas:null,compras:null};
+const claveCpe=(tipo,serie,num,ruc)=>`${rcTipo(tipo)}|${rcSerie(serie)}|${String(+String(num||"").replace(/\D/g,"")||0)}${ruc!=null?"|"+String(ruc).replace(/\D/g,""):""}`;
+async function cargarSire(libro,file){
+  try{const r=await leerUnArchivo(file.name,file,libro);const docs=r.filter(x=>!x.omitido&&!x.mapear&&x.fuente==="sire");
+    if(!docs.length){aviso("Ese archivo no parece la propuesta del SIRE (RVIE de ventas o RCE de compras)");return}
+    SIRE[libro]={archivo:file.name,docs};aviso(`Propuesta del SIRE: ${docs.length} comprobante(s)`);renderSire(libro);
+  }catch(err){aviso("No se pudo leer el archivo: "+(err.message||err))}
+}
+function cruceSire(libro){
+  const S=SIRE[libro];if(!S)return null;
+  const reg=libro==="ventas"?(VAL.libros.ventas||[]).map(f=>({k:claveCpe(f.tipo,f.serie,f.numeroOrig||f.numero),txt:`${rcSerie(f.serie)}-${f.numeroOrig||f.numero}`,fila:f.fila,nombre:f.nombre||"",total:+f.total||0}))
+    :(RC.excel?RC.excel.filas:[]).map(f=>({k:claveCpe(f.tipo,f.serie,f.numeroOrig||f.numero,f.doc),txt:`${rcSerie(f.serie)}-${f.numeroOrig||f.numero}`,fila:f.fila,nombre:f.nombre||"",total:+f.total||0}));
+  if(!reg.length)return {sinRegistro:true,S};
+  const sire=S.docs.map(d=>({k:libro==="ventas"?claveCpe(d.tipo,d.serie,d.numero):claveCpe(d.tipo,d.serie,d.numero,d.emisorRuc),txt:`${d.serie}-${d.numero}`,nombre:libro==="ventas"?d.receptorNombre:d.emisorNombre,fecha:d.fecha,total:d.total}));
+  const ks=new Set(reg.map(r=>r.k)),kr=new Set(sire.map(r=>r.k));
+  return {S,soloSire:sire.filter(x=>!ks.has(x.k)),soloReg:reg.filter(x=>!kr.has(x.k)),ambos:reg.filter(x=>kr.has(x.k)).length,nReg:reg.length,nSire:sire.length};
+}
+function renderSire(libro){
+  const box=q(libro==="ventas"?"#sunatSireRes":"#rcSireRes"),qb=q(libro==="ventas"?"#sunatSireQuitar":"#rcSireQuitar"),nm=q(libro==="ventas"?"#sunatSireNombre":"#rcSireNombre");if(!box)return;
+  const R=cruceSire(libro);qb.hidden=!R;nm.textContent=R?R.S.archivo:`Propuesta del SIRE (${libro==="ventas"?"RVIE":"RCE"}) en CSV o Excel`;
+  if(!R){box.innerHTML="";box.hidden=true;return}box.hidden=false;
+  if(R.sinRegistro){box.innerHTML=`<p class="note" style="margin:0">Propuesta del SIRE cargada (${R.S.docs.length} comprobante(s)). Sube también el ${libro==="ventas"?"Registro de Ventas o la liquidación":"Registro de Compras (Excel)"} para cruzarlos.</p>`;return}
+  const lista=(a,f)=>a.slice(0,25).map(f).join("")+(a.length>25?`<li class="note">… y ${a.length-25} más</li>`:"");
+  box.innerHTML=`<p style="margin:0"><b>${R.ambos}</b> comprobante(s) coinciden · registro: ${R.nReg} · SIRE: ${R.nSire}</p>
+    ${R.soloSire.length?`<article class="alerta alerta-warn"><div class="alerta-head"><span class="chip warn">${R.soloSire.length}</span><b>Están en el SIRE y no en tu registro</b></div><p>Suele ser un comprobante que falta registrar o que se registró en otro periodo.</p><ul class="sire-l">${lista(R.soloSire,x=>`<li><span class="mono">${escH(x.txt)}</span> · ${escH(x.nombre||"")} · ${escH(x.fecha||"")} · S/ ${money(x.total)}</li>`)}</ul></article>`:""}
+    ${R.soloReg.length?`<article class="alerta alerta-bad"><div class="alerta-head"><span class="chip bad">${R.soloReg.length}</span><b>Están en tu registro y no en el SIRE</b></div><p>Revisa si el comprobante existe o si corresponde a otro periodo.</p><ul class="sire-l">${lista(R.soloReg,x=>`<li><span class="mono">${escH(x.txt)}</span>${x.fila?` · fila ${x.fila}`:""} · ${escH(x.nombre)} · S/ ${money(x.total)}</li>`)}</ul></article>`:""}
+    ${!R.soloSire.length&&!R.soloReg.length?`<article class="alerta alerta-ok"><div class="alerta-head"><span class="chip ok">✓</span><b>El registro y el SIRE coinciden</b></div></article>`:""}`;
+}
+const renderSunat0=renderSunat;renderSunat=function(){renderSunat0();if(!q("#sunatQuitar"))return;q("#sunatQuitar").hidden=!(VAL.libros.ventas.length||VAL.archivo);renderSire("ventas")};
+const renderCompras0=renderCompras;renderCompras=function(conError){renderCompras0(conError);if(q("#rcSireRes"))renderSire("compras")};
+/* ---- Asientos CONCAR: solo lo que se sube aquí ---- */
+docsDe=function(libro){
+  const C=CON.docs[libro];
+  if(!C||!C.lista.length)return {fuente:"archivos",ruc:CTX.ruc,periodo:CTX.periodo,filas:[]};
+  return {fuente:"archivos",ruc:C.ruc,periodo:C.periodo||CTX.periodo,filas:C.lista.filter(d=>!d.anulado).map(d=>{
+    const v=libro==="ventas";return {clave:d.id,tipo:d.tipo,serie:d.serie,numero:d.numero,fecha:d.fecha,fvenc:d.fvenc,docTipo:v?(d.receptorTipoDoc||tdocIdent(d.receptorDoc)):"6",doc:v?d.receptorDoc:d.emisorRuc,
+      nombre:v?d.receptorNombre:d.emisorNombre,moneda:d.moneda,tc:d.tc,base:d.base,igv:d.igv,nograv:r2c(d.exonerado+d.inafecto+d.isc+d.otros),icbper:d.icbper,total:d.total,desc:d.desc,ref:d.ref,detr:d.detr}})};
+};
+/* referencia de notas de crédito y débito */
+const esNota=t=>t==="07"||t==="08";
+function refIncompleta(d){if(!esNota(d.tipo))return "";const r=d.ref||{};const f=[];if(!r.serie||!r.numero)f.push("la serie y el número");if(!r.fecha)f.push("la fecha");return f.length?`falta ${f.join(" y ")} del comprobante que modifica`:""}
+const revisarDoc0=revisarDoc;
+revisarDoc=function(d,libro,ruc){revisarDoc0(d,libro,ruc);const r=refIncompleta(d);if(r&&!d.anulado)d.problemas.push(`Nota de ${d.tipo==="07"?"crédito":"débito"}: ${r}`);return d};
+function editarRef(libro,id,k,val){
+  const C=CON.docs[libro];const d=C&&C.lista.find(x=>x.id===id);if(!d)return;
+  d.ref=d.ref||{tipo:"01",serie:"",numero:"",fecha:""};
+  if(k==="refTipo")d.ref.tipo=val;
+  else if(k==="refNum"){const m=String(val).toUpperCase().replace(/\s+/g,"").match(/^([A-Z0-9]{1,4})-?0*(\d{1,8})$/);if(m){d.ref.serie=m[1];d.ref.numero=m[2]}else{const [s,n]=String(val).toUpperCase().split("-");d.ref.serie=(s||"").trim();d.ref.numero=String(n||"").replace(/\D/g,"").replace(/^0+(?=\d)/,"")}}
+  else if(k==="refFecha")d.ref.fecha=fechaCpe(val)||String(val).trim();
+  revisarDoc(d,libro,C.ruc);renderConcar();
+}
+/* archivos subidos (agrupados por el archivo que subiste) */
+function archivosDe(C){
+  const m=new Map();const add=(n,k,o)=>{const x=m.get(n)||{nombre:n,docs:0,omitidos:0,exactos:0,revisar:0,fuentes:new Set()};if(k==="doc"){x.docs++;if(o.confianza==="exacto")x.exactos++;if(o.problemas&&o.problemas.length)x.revisar++;x.fuentes.add(o.fuente)}else x.omitidos++;m.set(n,x)};
+  for(const d of C.lista)add(d.paquete||d.archivo,"doc",d);for(const o of C.omitidos)add(o.paquete||o.archivo,"om",o);
+  return [...m.values()];
+}
+const FUENTE_ARCH={xml:"XML",qr:"Código QR",pdf:"PDF",ocr:"Foto (texto)",sire:"SIRE",registro:"Registro"};
+function renderArchivosCpe(libro){
+  const box=q("#cpeArchivosLista");if(!box)return;const C=CON.docs[libro];
+  if(!C||!(C.lista.length||C.omitidos.length||C.mapear)){box.hidden=true;box.innerHTML="";return}
+  const A=archivosDe(C);box.hidden=false;
+  box.innerHTML=`<div class="row" style="justify-content:space-between;align-items:center"><b>Archivos subidos (${A.length+(C.mapear&&!A.some(a=>a.nombre===(C.mapear.paquete||C.mapear.archivo))?1:0)})</b><button type="button" class="btn ghost sm" id="cpeQuitarTodo2">Quitar todos</button></div>
+    <div class="scroll"><table class="cfg-tbl arch-tbl"><thead><tr><th>Archivo</th><th class="num">Comprobantes</th><th>Lectura</th><th></th></tr></thead><tbody>
+    ${A.map(a=>`<tr><td class="wrap">${escH(a.nombre)}</td><td class="num">${a.docs}</td><td>${a.docs?[...a.fuentes].map(f=>`<span class="chip ${["xml","qr","sire","registro"].includes(f)?"ok":"warn"}">${escH(FUENTE_ARCH[f]||f)}</span>`).join(" "):""}${a.revisar?` <span class="chip warn">${a.revisar} por revisar</span>`:""}${a.omitidos?` <span class="chip muted">${a.omitidos} sin leer</span>`:""}</td>
+      <td class="acc"><button type="button" class="linkbtn bad" data-quitararch="${escH(a.nombre)}">Quitar</button></td></tr>`).join("")}
+    ${C.mapear&&!A.some(a=>a.nombre===(C.mapear.paquete||C.mapear.archivo))?`<tr><td class="wrap">${escH(C.mapear.paquete||C.mapear.archivo||C.mapear.hoja)}</td><td class="num">—</td><td><span class="chip warn">Falta asignar columnas</span></td><td class="acc"><button type="button" class="linkbtn bad" data-quitararch="${escH(C.mapear.paquete||C.mapear.archivo||"")}" data-mapear="1">Quitar</button></td></tr>`:""}
+    </tbody></table></div>`;
+}
+function quitarArchivoCpe(libro,nombre,mapear){
+  const C=CON.docs[libro];if(!C)return;
+  if(mapear){C.mapear=null}
+  const fuera=C.lista.filter(d=>(d.paquete||d.archivo)===nombre);for(const d of fuera)delete CON.manual[(libro==="compras"?"C|":"V|")+d.id];
+  C.lista=C.lista.filter(d=>(d.paquete||d.archivo)!==nombre);C.omitidos=C.omitidos.filter(o=>(o.paquete||o.archivo)!==nombre);
+  if(C.mapear&&(C.mapear.paquete||C.mapear.archivo)===nombre)C.mapear=null;
+  const per=modaPeriodo(C.lista);C.periodo=per||C.periodo;aviso(`Quitado: ${nombre}`);renderConcar();
+}
+const renderCpePanel0=renderCpePanel;
+renderCpePanel=function(libro){
+  renderCpePanel0(libro);q("#cpeOrigenBox").hidden=true;renderArchivosCpe(libro);
+  /* casillas de referencia en notas de crédito y débito */
+  const C=CON.docs[libro];if(!C)return;
+  for(const d of C.lista){if(!esNota(d.tipo))continue;const btn=q(`#cpeTabla [data-cpequitar="${d.id}"]`);if(!btn)continue;const td=btn.closest("tr").children[13];if(!td||td.querySelector(".ref-box"))continue;
+    const r=d.ref||{};const falta=refIncompleta(d);
+    td.insertAdjacentHTML("afterbegin",`<div class="ref-box${falta?" ref-falta":""}"><span class="note">Modifica a:</span> <select data-cperef="${d.id}" data-k="refTipo" aria-label="Tipo del comprobante que modifica">${["01","03","07","08","12"].map(x=>`<option value="${x}"${(r.tipo||"01")===x?" selected":""}>${({"01":"FT","03":"BV","07":"NA","08":"ND","12":"TK"})[x]}</option>`).join("")}</select>
+      <input data-cperef="${d.id}" data-k="refNum" value="${escH(r.serie?`${r.serie}-${r.numero||""}`:"")}" size="11" placeholder="E001-419" aria-label="Serie y número que modifica">
+      <input data-cperef="${d.id}" data-k="refFecha" value="${escH(r.fecha||"")}" size="9" placeholder="dd/mm/aaaa" aria-label="Fecha del comprobante que modifica"${!r.fecha?' class="falta"':""}></div>`)}
+};
+/* planilla: liquidación propia en Asientos CONCAR */
+let PL_TPL="";
+function crearMotorPlanilla(){
+  const host=document.createElement("div");host.className="pl-motor";host.setAttribute("aria-hidden","true");host.innerHTML=PL_TPL;document.body.appendChild(host);
+  const saved=ENGINE&&ENGINE.guardado?ENGINE.guardado():{ruc:CTX.ruc,settingsBy:{},over:{},rh:{}};
+  const eng=startEngine({root:host,empresas:DB.empresas,codigos:DB.codigos,saved,onSave:()=>{},onNewEmpresa:altaDesdeExcel,onExport:()=>{},onEmpresa:()=>{},onWorkbook:()=>{}});
+  return {host,eng};
+}
+async function cargarLiqConcar(file){
+  if(!PL_TPL){aviso("La página aún no termina de cargar");return}
+  quitarLiqConcar(true);
+  const m=crearMotorPlanilla();CON.plMotor=m;CON.plArchivo=file.name;CON.plCargando=true;renderConcar();
+  const inp=m.host.querySelector("#filePlanilla");const dt=new DataTransfer();dt.items.add(file);inp.files=dt.files;inp.dispatchEvent(new Event("change",{bubbles:true}));
+  for(let i=0;i<100;i++){await new Promise(r=>setTimeout(r,100));if(m.eng.estado().cargado&&m.eng.asientoPlanilla())break}
+  CON.plCargando=false;
+  if(!m.eng.asientoPlanilla()){aviso("No se pudo leer la liquidación: revisa que sea el Excel de liquidación de impuestos");quitarLiqConcar(true)}
+  else{const a=m.eng.asientoPlanilla();aviso(`Liquidación leída: ${a.trabajadores.length} trabajador(es) · ${perLabel(a.periodo)}`)}
+  renderConcar();
+}
+function quitarLiqConcar(silencio){if(CON.plMotor){CON.plMotor.host.remove();CON.plMotor=null}CON.plArchivo="";CON.ccEdit={};CON.revisado={};if(!silencio){aviso("Liquidación quitada");renderConcar()}}
+planillaDatos=function(){const E=CON.plMotor&&CON.plMotor.eng;const a=E&&E.asientoPlanilla?E.asientoPlanilla():null;if(!a)return null;if(!a._x)a._x=extrasPlanilla(a);return a};
+concarEmpresa=(function(prev){return function(){if(CON.tab==="planilla"){const a=planillaDatos();return a?{ruc:a.ruc,periodo:a.periodo}:{ruc:CTX.ruc,periodo:CTX.periodo}}return prev()}})(concarEmpresa);
+const renderConcar0=renderConcar;
+renderConcar=function(){
+  renderConcar0();
+  const t=CON.tab;
+  if(t!=="ventas"&&t!=="compras"){const rv=q("#cpeRevision");if(rv)rv.hidden=true}
+  if(t==="planilla"){const a=planillaDatos(),e=a?DB.empresas.find(x=>x.ruc===a.ruc):null;
+    q("#plLiqNombre").textContent=CON.plCargando?`Leyendo ${CON.plArchivo}…`:CON.plArchivo||"Liquidación de impuestos del mes (.xlsx)";q("#plLiqQuitar").hidden=!CON.plArchivo;
+    q("#plLiqInfo").innerHTML=a?`<b>${escH(e?e.nombre:a.ruc)}</b> · ${escH(perLabel(a.periodo))} · ${a.trabajadores.length} trabajador(es)`:"";
+    const av=q("#plLiqAviso");const dif=a&&(a.ruc!==CTX.ruc||a.periodo!==CTX.periodo);av.hidden=!dif;
+    if(dif)av.innerHTML=`La liquidación es de <b>${escH(e?e.nombre:a.ruc)}</b> · ${escH(perLabel(a.periodo))} y la barra de arriba dice ${escH((DB.empresas.find(x=>x.ruc===CTX.ruc)||{}).nombre||"otra empresa")} · ${escH(perLabel(CTX.periodo))}. Los asientos se arman con la liquidación. <button type="button" class="linkbtn" id="plLiqUsar">Usar en la barra</button>`;
+    q("#concarOrigen").innerHTML=a?`Planilla de <b>${escH(e?e.nombre:a.ruc)}</b> · ${perLabel(a.periodo)} · ${a.trabajadores.length} trabajador(es) · archivo «${escH(CON.plArchivo)}».`:"Sube la liquidación del mes en el recuadro de arriba: salen el registro de planilla y la provisión de beneficios sociales.";
+  }
+  if(t==="ventas"||t==="compras"){
+    const C=CON.docs[t];if(!C||!C.lista.length)q("#concarOrigen").innerHTML=`Sube aquí los comprobantes de ${t==="ventas"?"venta":"compra"} de <b>${escH((DB.empresas.find(x=>x.ruc===CTX.ruc)||{}).nombre||"la empresa de la barra")}</b> · ${escH(perLabel(CTX.periodo))}: PDF, XML, fotos o un ZIP, la propuesta del SIRE o el registro de la facturadora. Los asientos solo usan lo que se sube aquí.`;
+    const notas=C?C.lista.filter(d=>!d.anulado&&refIncompleta(d)):[];
+    if(notas.length){const box=q("#concarAlertas");box.hidden=false;const art=`<article class="alerta alerta-bad"><div class="alerta-head"><span class="chip bad">${notas.length}</span><b>Notas de crédito o débito sin la referencia completa</b></div><p>${notas.slice(0,8).map(d=>`${escH(d.serie)}-${escH(d.numero)}: ${escH(refIncompleta(d))}`).join("<br>")}${notas.length>8?"<br>…":""}</p><p class="note">Complétala en la tabla de revisión («Modifica a»). CONCAR la necesita para el registro.</p></article>`;
+      const l=box.querySelector(".alertas-lista");if(l)l.insertAdjacentHTML("afterbegin",art);else box.innerHTML=`<div class="alertas-lista">${art}</div>`}
+  }
+};
+/* ---- Informe del mes para el directorio ---- */
+function varTxt(a,b){if(a==null||b==null||!b)return null;return r2c((a-b)/Math.abs(b)*100)}
+const pctTxt=p=>Math.abs(p).toLocaleString("es-PE",{maximumFractionDigits:Math.abs(p)>=10?0:1});
+function flecha(p,mejorSube){if(p==null)return '<span class="note">sin dato para comparar</span>';const sube=p>=0;const bien=mejorSube?sube:!sube;return `<span class="${Math.abs(p)<0.5?"":bien?"t-ok":"t-bad"}">${sube?"▲":"▼"} ${pctTxt(p)} %</span>`}
+function frasesInforme(ruc,per){
+  const c=cumpDe(ruc,per),ant=cumpDe(ruc,perMas(per,-1)),P=pagosDe(c);const mesAnt=perLabel(perMas(per,-1)).split(" ")[0].toLowerCase();const out=[];
+  if(c&&c.ventas!=null&&ant&&ant.ventas!=null&&+ant.ventas){const v=varTxt(+c.ventas,+ant.ventas);out.push(Math.abs(v)<0.5?`Este mes la empresa vendió lo mismo que en ${mesAnt}.`:`Este mes la empresa vendió ${pctTxt(v)} % ${v>0?"más":"menos"} que en ${mesAnt}.`)}
+  else if(c&&c.ventas!=null)out.push(`Este mes la empresa vendió S/ ${money(c.ventas)}.`);
+  if(c&&ant&&c.ventas!=null&&c.compras!=null&&ant.ventas&&ant.compras){const vv=varTxt(+c.ventas,+ant.ventas),vc=varTxt(+c.compras,+ant.compras);if(vc>vv+5)out.push("Las compras subieron más que las ventas; conviene revisar si fueron inversiones o gastos que se repetirán.")}
+  if(c&&P.pagado>0.004)out.push(`Pagó S/ ${money(P.pagado)} en impuestos${c.fecha_pago?` (${fechaCorta(c.fecha_pago)})`:""}.`);
+  if(c&&c.pdt_estado==="declarado")out.push(`La declaración del mes se presentó el ${fechaCorta(c.pdt_fecha)}.`);
+  if(c&&P.pend>0.004)out.push(`Queda por pagar S/ ${money(P.pend)}.`);
+  if(c&&c.igv_justo)out.push(`Se acogió al IGV Justo: el IGV del mes (S/ ${money(c.igv_pagar)}) se paga ${igvJustoTxt(ruc,per).startsWith("con ")?igvJustoTxt(ruc,per):"hasta el "+igvJustoTxt(ruc,per)}.`);
+  if(c&&c.deuda_sunat==="ninguna")out.push("Está al día con SUNAT: no tiene deudas ni fraccionamientos pendientes.");
+  else if(c&&c.deuda_sunat==="fraccionamiento")out.push("Tiene un fraccionamiento vigente con SUNAT.");
+  else if(c&&c.deuda_sunat==="deuda")out.push("Tiene deuda pendiente con SUNAT; conviene regularizarla.");
+  return out;
+}
+function graficoInforme(ruc,per){
+  const pers=[...Array(12)].map((_,i)=>perMas(per,i-11));const V=pers.map(p=>{const c=cumpDe(ruc,p);return c&&c.ventas!=null?+c.ventas:null}),Cc=pers.map(p=>{const c=cumpDe(ruc,p);return c&&c.compras!=null?+c.compras:null});
+  const vals=[...V,...Cc].filter(v=>v!=null);if(!vals.length)return `<p class="note">Aún no hay ventas ni compras registradas en los últimos 12 meses. Regístralas en «Declaración y pago».</p>`;
+  const m0=Math.max(...vals,1),mag=Math.pow(10,Math.floor(Math.log10(m0))),max=[1,1.2,1.5,2,2.5,3,4,5,6,8,10].map(f=>f*mag).find(x=>x>=m0)||m0,W=520,H=200,x0=48,y0=16,w=W-x0-10,h=H-y0-30;const X=i=>x0+i*(w/11),Y=v=>y0+h-(v/max)*h;
+  const linea=(arr,col,dash)=>{let d="",on=false;arr.forEach((v,i)=>{if(v==null){on=false;return}d+=`${on?"L":"M"}${X(i).toFixed(1)},${Y(v).toFixed(1)} `;on=true});return `<path d="${d}" fill="none" stroke="${col}" stroke-width="2.6"${dash?' stroke-dasharray="6 4"':""}/>`+arr.map((v,i)=>v==null?"":`<circle cx="${X(i).toFixed(1)}" cy="${Y(v).toFixed(1)}" r="2.6" fill="${col}"/>`).join("")};
+  const ticks=[0,.25,.5,.75,1].map(f=>max*f);const fmtK=v=>v>=1e6?`${(v/1e6).toLocaleString("es-PE",{maximumFractionDigits:1})} mill.`:v>=1000?`${Math.round(v/1000).toLocaleString("es-PE")} mil`:Math.round(v).toLocaleString("es-PE");
+  return `<svg viewBox="0 0 ${W} ${H}" class="inf-graf" role="img" aria-label="Ventas y compras de los últimos 12 meses">${ticks.map(t=>`<line x1="${x0}" x2="${W-10}" y1="${Y(t)}" y2="${Y(t)}" stroke="var(--line)"/><text x="${x0-6}" y="${Y(t)+4}" text-anchor="end" font-size="10" fill="var(--muted)">${fmtK(t)}</text>`).join("")}
+    ${pers.map((p,i)=>`<text x="${X(i)}" y="${H-10}" text-anchor="middle" font-size="10" fill="var(--muted)">${MESES_UI[+p.slice(4)-1].slice(0,3).toLowerCase()}</text>`).join("")}${linea(V,"#175e50")}${linea(Cc,"#c27d0e",true)}</svg>
+    <div class="inf-ley"><span><i style="background:#175e50"></i>Ventas</span><span><i style="background:#c27d0e"></i>Compras</span></div>`;
+}
+function semaforoInforme(ruc,per){
+  const c=cumpDe(ruc,per),P=pagosDe(c),x=DB.exportaciones.find(z=>z.ruc===ruc&&z.periodo===per),ven=vencimiento(ruc,per);
+  const fila=(t,cl,v)=>`<tr><td>${t}</td><td class="num"><span class="chip ${cl}">${v}</span></td></tr>`;
+  return `<table class="inf-sem">${fila("Declaración de impuestos (PDT 621)",c&&c.pdt_estado==="declarado"?"ok":ven&&diasHasta(ven)<0?"bad":"warn",c&&c.pdt_estado==="declarado"?"Al día":ven&&diasHasta(ven)<0?"Vencida":"Pendiente")}
+    ${fila("Pago de impuestos",!c||P.pagar<0.005?(c&&c.pdt_estado==="declarado"?"ok":"muted"):P.pend<0.005?"ok":"warn",!c||P.pagar<0.005?(c&&c.pdt_estado==="declarado"?"Sin monto a pagar":"Sin dato"):P.pend<0.005?"Pagado":`Falta S/ ${money(P.pend)}`)}
+    ${fila("Planilla (PLAME)",c&&c.sin_plame?"ok":x&&x.estado==="declarado"?"ok":x?"warn":"muted",c&&c.sin_plame?"Sin planilla":x&&x.estado==="declarado"?"Al día":x?"En proceso":"Pendiente")}
+    ${fila("Detracciones",c&&c.detracciones==="al_dia"?"ok":c&&c.detracciones==="pendiente"?"warn":"muted",c&&c.detracciones==="al_dia"?"Al día":c&&c.detracciones==="pendiente"?"Pendientes":"Sin dato")}
+    ${fila("Deudas con SUNAT",c&&c.deuda_sunat==="ninguna"?"ok":c&&c.deuda_sunat==="fraccionamiento"?"warn":c&&c.deuda_sunat==="deuda"?"bad":"muted",c&&c.deuda_sunat==="ninguna"?"Ninguna":c&&c.deuda_sunat==="fraccionamiento"?"Fraccionamiento":c&&c.deuda_sunat==="deuda"?"Con deuda":"Sin dato")}</table>`;
+}
+function renderInforme(){
+  const box=q("#infPagina");if(!box||!DB.user)return;
+  const ruc=CTX.ruc,per=CTX.periodo,e=DB.empresas.find(x=>x.ruc===ruc);
+  q("#infV10").hidden=!!DB.v10;
+  if(!e){box.innerHTML=`<p class="note">Elige la empresa y el periodo en la barra de arriba.</p>`;return}
+  const c=cumpDe(ruc,per),ant=cumpDe(ruc,perMas(per,-1)),ly=cumpDe(ruc,perMas(per,-12)),P=pagosDe(c);const col=colorDe(e);
+  const kpi=(t,v,s)=>`<div class="inf-kpi"><span>${t}</span><b>${v}</b><small>${s}</small></div>`;
+  const mesAnt=perLabel(perMas(per,-1)).split(" ")[0].toLowerCase(),mesLy=`${perLabel(per).split(" ")[0].toLowerCase().slice(0,3)} ${+per.slice(0,4)-1}`;
+  const vs=(k,mejorSube)=>c&&c[k]!=null?`${flecha(varTxt(+c[k],ant&&ant[k]!=null?+ant[k]:null),mejorSube)} vs. ${mesAnt} · ${flecha(varTxt(+c[k],ly&&ly[k]!=null?+ly[k]:null),mejorSube)} vs. ${mesLy}`:'<span class="note">sin dato: regístralo en «Declaración y pago»</span>';
+  const texto=c&&c.informe_texto?c.informe_texto:frasesInforme(ruc,per).join("\n");
+  box.style.setProperty("--c",col);
+  box.innerHTML=`<header class="inf-cab"><span class="inf-logo">${marca(e,true)}</span><div><h2>${escH(e.nombre)}</h2><p>Informe del mes · ${escH(perLabel(per).toLowerCase())} · preparado por INORDER - Equipo contable</p></div></header>
+    ${!c?`<div class="alertbox no-print">Aún no hay datos de ${escH(perLabel(per).toLowerCase())} para esta empresa. <button type="button" class="linkbtn" data-cump="${ruc}">Registrar ventas, compras, declaración y pago</button></div>`:""}
+    <div class="inf-kpis">${kpi("Ventas del mes",c&&c.ventas!=null?`S/ ${money(c.ventas)}`:"—",vs("ventas",true))}${kpi("Compras del mes",c&&c.compras!=null?`S/ ${money(c.compras)}`:"—",vs("compras",false))}${kpi("Impuestos pagados",`S/ ${money(P.pagado)}`,c?`IGV ${money(c.igv_pagado)} · Renta ${money(c.renta_pagado)} · Planilla ${money(c.planilla_pagado)}`:"sin dato")}</div>
+    <section class="inf-frases"><h3>En pocas palabras</h3><ul id="infLista">${texto.split("\n").filter(s=>s.trim()).map(s=>`<li>${escH(s)}</li>`).join("")||'<li class="note">Sin datos suficientes para el resumen.</li>'}</ul>
+      <div class="no-print"><textarea id="infTexto" rows="4" maxlength="4000" aria-label="Texto del resumen (una frase por línea)">${escH(texto)}</textarea>
+      <div class="row" style="gap:8px"><button type="button" class="btn ghost sm" id="infGuardar"${DB.v10&&c?"":" disabled"}>Guardar texto</button><button type="button" class="linkbtn" id="infRegen">Volver a generar las frases</button><span class="note">Una frase por línea. Puedes editarlas antes de descargar.</span></div></div></section>
+    <div class="inf-grid"><section><h3>Ventas y compras, últimos 12 meses</h3>${graficoInforme(ruc,per)}</section><section><h3>¿Está al día?</h3>${semaforoInforme(ruc,per)}</section></div>
+    <footer class="inf-glos"><b>Glosario</b><p><b>IGV:</b> impuesto que se cobra en cada venta; se paga a SUNAT descontando el IGV de las compras. · <b>Renta:</b> pago a cuenta mensual del impuesto sobre las ganancias del año. · <b>Detracción:</b> parte del pago que el cliente deposita en una cuenta del Banco de la Nación para pagar impuestos. · <b>PLAME:</b> declaración mensual de la planilla. · <b>Ventas menos compras no es la utilidad:</b> faltan planilla, alquileres, depreciación y otros gastos.</p></footer>`;
+}
+async function guardarInformeTexto(){
+  const ruc=CTX.ruc,per=CTX.periodo,c=cumpDe(ruc,per);if(!c||!DB.v10)return;const t=q("#infTexto").value.slice(0,4000);
+  const {error}=await sb.from("cumplimiento").update({informe_texto:t,actualizado_por:DB.user.email||""}).eq("ruc_empresa",ruc).eq("periodo",per);
+  if(error){aviso(mensajeError(error));return}c.informe_texto=t;aviso("Texto del informe guardado");renderInforme();
+}
+function imprimirInforme(){
+  if(!CTX.ruc){aviso("Elige la empresa");return}
+  const t=q("#infTexto");if(t){const l=q("#infLista");l.innerHTML=t.value.split("\n").filter(s=>s.trim()).map(s=>`<li>${escH(s)}</li>`).join("")}
+  const e=DB.empresas.find(x=>x.ruc===CTX.ruc);const tit=document.title;document.title=`Informe ${e?e.nombre:CTX.ruc} ${perLabel(CTX.periodo)}`;
+  document.body.classList.add("imprime-informe");setTimeout(()=>{window.print();setTimeout(()=>{document.body.classList.remove("imprime-informe");document.title=tit},300)},50);
+}
+function enlazarV10(){
+  q("#inFiltro").addEventListener("change",e=>{INI.filtro=e.target.value;renderInicio()});
+  q("#inOrden").addEventListener("change",e=>{INI.orden=e.target.value;renderInicio()});
+  document.addEventListener("click",e=>{const b=e.target.closest("[data-cump]");if(b&&!b.disabled){e.preventDefault();abrirCump(b.dataset.cump,CTX.sec==="informe"||b.classList.contains("est-btn")?CTX.periodo:periodoPanel())}});
+  q("#formCump").addEventListener("submit",guardarCump);q("#formCump").addEventListener("input",actualizarDc);q("#formCump").addEventListener("change",actualizarDc);
+  q("#dcCancelar").addEventListener("click",()=>q("#dlgCump").close());
+  q("#ctxBuscar").addEventListener("change",e=>{const em=buscarEmpresa(e.target.value);if(em){ctxDesde({ruc:em.ruc},"barra");e.target.value="";e.target.classList.remove("bad")}else if(e.target.value.trim()){e.target.classList.add("bad");aviso("No encontré una sola empresa con ese nombre o RUC")}});
+  q("#ctxBuscar").addEventListener("keydown",e=>{if(e.key==="Enter"){e.preventDefault();e.target.dispatchEvent(new Event("change"))}});
+  q("#sunatQuitar").addEventListener("click",valLimpiar);
+  for(const [l,inp,qb] of [["ventas","#sunatSireFile","#sunatSireQuitar"],["compras","#rcSireFile","#rcSireQuitar"]]){
+    q(inp).addEventListener("change",e=>{const f=e.target.files[0];e.target.value="";if(f)cargarSire(l,f)});
+    q(qb).addEventListener("click",()=>{SIRE[l]=null;renderSire(l)});
+  }
+  q("#plLiqFile").addEventListener("change",e=>{const f=e.target.files[0];e.target.value="";if(f)cargarLiqConcar(f)});
+  {const d=q("#plLiqDrop");d.addEventListener("dragover",e=>{e.preventDefault();d.classList.add("over")});d.addEventListener("dragleave",()=>d.classList.remove("over"));d.addEventListener("drop",e=>{e.preventDefault();d.classList.remove("over");const f=e.dataTransfer.files[0];if(f)cargarLiqConcar(f)})}
+  q("#plLiqQuitar").addEventListener("click",()=>quitarLiqConcar(false));
+  const sec=q("#sec-concar");
+  sec.addEventListener("click",e=>{
+    const a=e.target.closest("[data-quitararch]");if(a){quitarArchivoCpe(CON.tab,a.dataset.quitararch,!!a.dataset.mapear);return}
+    if(e.target.closest("#cpeQuitarTodo2")){q("#cpeQuitarTodo").click();return}
+    if(e.target.closest("#plLiqUsar")){const x=planillaDatos();if(x)ctxDesde({ruc:x.ruc,periodo:x.periodo},"concar");return}
+  });
+  sec.addEventListener("change",e=>{const t=e.target.closest("[data-cperef]");if(t)editarRef(CON.tab,t.dataset.cperef,t.dataset.k,t.value)});
+  q("#infPdf").addEventListener("click",imprimirInforme);
+  q("#sec-informe").addEventListener("click",e=>{if(e.target.closest("#infGuardar"))guardarInformeTexto();if(e.target.closest("#infRegen")){q("#infTexto").value=frasesInforme(CTX.ruc,CTX.periodo).join("\n");q("#infLista").innerHTML=q("#infTexto").value.split("\n").filter(s=>s.trim()).map(s=>`<li>${escH(s)}</li>`).join("")}});
+  q("#sec-informe").addEventListener("input",e=>{if(e.target.id==="infTexto")q("#infLista").innerHTML=e.target.value.split("\n").filter(s=>s.trim()).map(s=>`<li>${escH(s)}</li>`).join("")});
+}
+
+const renderPanel0=renderPanel;renderPanel=function(){renderPanel0();renderInicio()};
+const aplicarCtx0=aplicarCtx;aplicarCtx=function(o){aplicarCtx0(o);if(DB.user&&CTX.sec==="informe")renderInforme();if(DB.user&&CTX.sec==="concar")renderConcar()};
+const irA0=irA;irA=function(sec){irA0(sec);if(CTX.sec==="panel")renderInicio();if(CTX.sec==="venc")renderVencimientos();if(CTX.sec==="informe")renderInforme()};
 
 /* ---------- 10. Sesión, navegación e inicio ---------- */
 function irA(sec){
@@ -5647,11 +6047,14 @@ async function entrar(session){
     await cargarV9();
     /* Versión 9.2: plan de cuentas, centros de costo y formatos de registros */
     await cargarV92();
+    /* Versión 10: cumplimiento del periodo (PDT 621, pagos, IGV Justo e informe) */
+    await cargarV10();
     DB.exportaciones=exp;
     const saved={ruc:prefs().ruc,settingsBy:{},over:{},rh:{}};
     for(const c of cfg){saved.settingsBy[c.ruc]=c.ajustes;snap.cfg[c.ruc]=JSON.stringify(c.ajustes)}
     for(const a of aj){const k=`${a.ruc}-${a.periodo}`;if(a.correcciones!=null)saved.over[k]=a.correcciones;if(a.recibos!=null)saved.rh[k]=a.recibos;snap.per[k]=JSON.stringify({o:a.correcciones??null,r:a.recibos??null})}
-    if(!ENGINE)ENGINE=startEngine({empresas:DB.empresas,codigos:DB.codigos,saved,onSave:S=>{setPref("ruc",S.ruc);programarGuardado(S)},onNewEmpresa:altaDesdeExcel,onExport:registrarExportacion,onEmpresa:alCambiarEmpresa,onWorkbook:(wb,f,emp,per)=>{const n=cargarLibroValidacion(wb,f,emp,per);if(emp&&per){const pr=`${per.y}${p2(per.m)}`;ctxDesde({ruc:emp.ruc,periodo:pr},"archivo");marcarPaso(emp.ruc,pr,1,"listo",`Liquidación ${f}`)}return n}});
+    PL_TPL=PL_TPL||q("#sec-exportar").innerHTML;
+    if(!ENGINE)ENGINE=startEngine({root:q("#sec-exportar"),empresas:DB.empresas,codigos:DB.codigos,saved,onSave:S=>{setPref("ruc",S.ruc);programarGuardado(S)},onNewEmpresa:altaDesdeExcel,onExport:registrarExportacion,onEmpresa:alCambiarEmpresa,onWorkbook:(wb,f,emp,per)=>{const n=cargarLibroValidacion(wb,f,emp,per);if(emp&&per){const pr=`${per.y}${p2(per.m)}`;ctxDesde({ruc:emp.ruc,periodo:pr},"archivo");marcarPaso(emp.ruc,pr,1,"listo",`Liquidación ${f}`)}return n}});
   }catch(err){
     DB.user=null;await sb.auth.signOut().catch(()=>{});
     mostrarLogin("Ingresaste, pero no se pudo leer la base de datos: "+mensajeError(err));if(esPausa(err))mostrarPausa();return;
@@ -5790,7 +6193,7 @@ function enlazarEventos(){
   q("#cfgInact").addEventListener("change",e=>setPref("inactividad",+e.target.value));
   q("#cfgBackup").addEventListener("click",copiaSeguridad);
   q("#pwForm").addEventListener("submit",cambiarClave);
-  enlazarV8();enlazarV9();enlazarV91();enlazarV92();
+  enlazarV8();enlazarV9();enlazarV91();enlazarV92();enlazarV10();
 }
 async function iniciar(){
   aplicarTema();enlazarEventos();vigilarInactividad();

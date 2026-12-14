@@ -98,22 +98,21 @@
     </div>
     <button class="menu-toggle" id="menuToggle" aria-expanded="false" aria-controls="nav">Menú</button>
     <nav class="nav" id="nav" aria-label="Secciones">
-      <div class="nav-group" aria-hidden="true">Inicio</div>
-      <button data-sec="panel" aria-current="page"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="9" rx="1"/><rect x="14" y="3" width="7" height="5" rx="1"/><rect x="14" y="12" width="7" height="9" rx="1"/><rect x="3" y="16" width="7" height="5" rx="1"/></svg>Panel principal</button>
-      <div class="nav-group" aria-hidden="true">Planillas</div>
-      <button data-sec="exportar"><svg viewBox="0 0 24 24"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6"/><path d="M12 12v6m-3-3 3 3 3-3"/></svg>Exportar PLAME</button>
-      <button data-sec="codigos"><svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h10M4 17h7"/><circle cx="18" cy="16" r="3"/><path d="M18 13v-1m0 8v-1m3-3h1m-8 0h1"/></svg>Códigos PLAME</button>
-      <button data-sec="historial"><svg viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 3-6.7"/><path d="M3 4v5h5"/><path d="M12 7v5l3 2"/></svg>Historial</button>
-      <div class="nav-group" aria-hidden="true">Comprobantes</div>
+      <button data-sec="panel" aria-current="page"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="9" rx="1"/><rect x="14" y="3" width="7" height="5" rx="1"/><rect x="14" y="12" width="7" height="9" rx="1"/><rect x="3" y="16" width="7" height="5" rx="1"/></svg>Inicio</button>
+      <div class="nav-group" aria-hidden="true">Cada mes</div>
+      <button data-sec="exportar"><svg viewBox="0 0 24 24"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6"/><path d="M12 12v6m-3-3 3 3 3-3"/></svg>Liquidación y PLAME</button>
       <button data-sec="sunat"><svg viewBox="0 0 24 24"><path d="M12 3 4 6v6c0 4.5 3.4 8.3 8 9 4.6-.7 8-4.5 8-9V6z"/><path d="m8.5 12 2.5 2.5 4.5-5"/></svg>Validación de Ventas</button>
       <button data-sec="compras"><svg viewBox="0 0 24 24"><path d="M6 3h9l5 5v13H6z"/><path d="M15 3v5h5"/><path d="M9 13h3m-3 4h6"/><path d="m14 12 1.5 1.5L18 11"/></svg>Validación de Compras</button>
-      <div class="nav-group" aria-hidden="true">Contabilidad</div>
       <button data-sec="concar"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18M9 9v12M14 13h4M14 17h4"/></svg>Asientos CONCAR</button>
-      <div class="nav-group" aria-hidden="true">Consulta</div>
-      <button data-sec="consulta"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18M9 9v11M15 9v11"/></svg>Tablas SUNAT</button>
-      <div class="nav-group" aria-hidden="true">Gestión</div>
-      <button data-sec="empresas"><svg viewBox="0 0 24 24"><path d="M4 21V5a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v16"/><path d="M16 9h2a2 2 0 0 1 2 2v10"/><path d="M3 21h18M8 7h4M8 11h4M8 15h4"/></svg>Empresas</button>
+      <div class="nav-group" aria-hidden="true">Seguimiento</div>
+      <button data-sec="venc"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/><path d="M12 14v3l2 1"/></svg>Vencimientos</button>
+      <button data-sec="informe"><svg viewBox="0 0 24 24"><path d="M6 3h9l5 5v13H6z"/><path d="M15 3v5h5"/><path d="M9 17v-3m3 3v-6m3 6v-4"/></svg>Informe del mes</button>
+      <button data-sec="historial"><svg viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 3-6.7"/><path d="M3 4v5h5"/><path d="M12 7v5l3 2"/></svg>Historial</button>
       <button data-sec="notas"><svg viewBox="0 0 24 24"><path d="M9 18h6M10 21h4"/><path d="M12 3a6 6 0 0 0-3.5 10.9c.6.4 1 1.1 1 1.9V16h5v-.2c0-.8.4-1.5 1-1.9A6 6 0 0 0 12 3z"/></svg>Comentarios y sugerencias</button>
+      <div class="nav-group" aria-hidden="true">Configuración</div>
+      <button data-sec="empresas"><svg viewBox="0 0 24 24"><path d="M4 21V5a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v16"/><path d="M16 9h2a2 2 0 0 1 2 2v10"/><path d="M3 21h18M8 7h4M8 11h4M8 15h4"/></svg>Empresas</button>
+      <button data-sec="codigos"><svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h10M4 17h7"/><circle cx="18" cy="16" r="3"/><path d="M18 13v-1m0 8v-1m3-3h1m-8 0h1"/></svg>Códigos PLAME</button>
+      <button data-sec="consulta"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18M9 9v11M15 9v11"/></svg>Tablas SUNAT</button>
       <button data-sec="config"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>Configuración</button>
     </nav>
     <div class="side-foot">
@@ -133,9 +132,10 @@
     <div class="ctx-bar" id="ctxBar" role="region" aria-label="Empresa y periodo de trabajo">
       <span class="ctx-logo" id="ctxLogo" hidden></span>
       <label class="ctx-f ctx-emp"><span>Empresa</span><select id="ctxEmpresa"></select></label>
+      <label class="ctx-f ctx-buscar"><span>Buscar</span><input type="search" id="ctxBuscar" list="ctxBuscarLista" placeholder="Nombre o RUC" autocomplete="off"><datalist id="ctxBuscarLista"></datalist></label>
       <label class="ctx-f ctx-per"><span>Periodo</span><input type="month" id="ctxPeriodo"></label>
       <div class="ctx-f ctx-info"><span>Vence</span><b id="ctxVence">—</b></div>
-      <div class="ctx-f ctx-info ctx-pasos-f"><span>Avance del mes</span><div class="pasos" id="ctxPasos"></div></div>
+      <div class="ctx-f ctx-info ctx-pasos-f"><span>Estado del mes</span><div class="pasos" id="ctxPasos"></div></div>
     </div>
 
     <!-- ---------- PANEL PRINCIPAL ---------- -->
@@ -144,15 +144,34 @@
         <div class="head-spot"><svg class="spot" viewBox="0 0 72 72" aria-hidden="true"><rect class="il-w il-l" x="8" y="12" width="56" height="44" rx="6"/><g class="il-s"><rect x="14" y="38" width="7" height="12" rx="1.5"/><rect x="25" y="32" width="7" height="18" rx="1.5"/><rect x="36" y="35" width="7" height="15" rx="1.5"/><rect x="47" y="26" width="7" height="24" rx="1.5"/></g>
 <path class="il-a-s" d="M14 32c6-2 9-8 15-7s8 4 13-2 9-4 14-9" fill="none" stroke-width="2.6" stroke-linecap="round"/><path class="il-a-s" d="m52 13 5 1-2 5" fill="none" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/><circle class="il-o" cx="58" cy="54" r="8"/><path d="m54.5 54 2.5 2.5 4.5-5" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
         <div>
-          <div class="eyebrow">Resumen</div>
-          <h1>Panel principal</h1>
-          <div class="sub">Avance del PLAME de la cartera por periodo</div>
+          <div class="eyebrow">Resumen de la cartera</div>
+          <h1 id="inTitulo">Inicio</h1>
+          <div class="sub">Qué falta por declarar y pagar en el periodo de la barra de arriba</div>
         </div>
-        <div class="row">
+        <div class="row dash-per" hidden>
           <label class="f">Mes<select id="dashMes"></select></label>
           <label class="f">Año<input type="number" id="dashAnio" min="2020" max="2099" style="width:6em"></label>
         </div>
       </header>
+      <section class="panel alertas" id="dashMant" hidden aria-label="Avisos de mantenimiento"></section>
+      <div class="alertbox bad venc-alerta" id="dashAlertaVenc" role="alert" hidden></div>
+      <div class="alertbox" id="inV10" hidden>Para registrar la declaración del PDT 621, los pagos y el IGV Justo ejecuta <span class="mono">supabase_actualizacion_v10.sql</span> en Supabase → SQL Editor. Mientras tanto, el estado se calcula con lo que ya está en la página.</div>
+      <section class="in-kpis" id="inKpis" aria-label="Resumen"></section>
+      <section class="panel card" id="inCump">
+        <div class="card-head">
+          <div><h2>Cumplimiento del periodo</h2><p class="note" style="margin:2px 0 0" id="inCumpNota"></p></div>
+          <div class="row" style="gap:8px">
+            <label class="f">Mostrar<select id="inFiltro"><option value="todas">Todas las empresas</option><option value="declarar">Pendientes de declarar</option><option value="pagar">Pendientes de pago</option><option value="igvjusto">Con IGV Justo</option><option value="espera">Esperando al cliente</option></select></label>
+            <label class="f">Ordenar<select id="inOrden"><option value="vence">Por vencimiento</option><option value="monto">Por monto a pagar</option><option value="nombre">Por nombre</option></select></label>
+          </div>
+        </div>
+        <div class="scroll"><table class="in-tbl tarjetas-movil">
+          <thead><tr><th>Empresa</th><th>Vence</th><th>PDT 621</th><th class="num">A pagar</th><th>Pago</th><th>IGV Justo</th><th>Estado y lo que falta</th><th></th></tr></thead>
+          <tbody id="inTabla"></tbody>
+        </table></div>
+        <p class="note" style="margin:0">El punto de color identifica a la empresa; los colores de las etiquetas indican el estado: verde listo · ámbar atención · rojo pendiente o vencido · azul en proceso · gris sin empezar. Pulsa <b>Registrar</b> para anotar la declaración, el pago y el IGV Justo.</p>
+      </section>
+      <div id="dashLegacy" hidden>
       <section class="panel hero" id="dashHero">
         <div class="hero-txt">
           <div class="eyebrow" id="heroFecha"></div>
@@ -168,7 +187,6 @@
   <g fill="#fff"><circle cx="164" cy="92" r="3"/><circle cx="178" cy="92" r="3"/><circle cx="192" cy="92" r="3"/><circle cx="164" cy="103" r="3"/><circle cx="178" cy="103" r="3" opacity=".5"/></g>
 </svg>
       </section>
-      <section class="panel alertas" id="dashMant" hidden aria-label="Avisos de mantenimiento"></section>
       <section class="mod-grid" aria-label="Módulos">
           <button class="mod-card" data-go="exportar"><span class="mod-foto" aria-hidden="true"></span><span class="mod-ilu"><svg class="spot" viewBox="0 0 72 72" aria-hidden="true"><rect class="il-w il-l" x="6" y="10" width="34" height="44" rx="4"/><rect class="il-a" x="6" y="10" width="34" height="9" rx="4"/><rect class="il-a" x="6" y="15" width="34" height="4"/>
 <g class="il-s"><rect x="11" y="24" width="9" height="5" rx="1"/><rect x="23" y="24" width="12" height="5" rx="1"/><rect x="11" y="33" width="9" height="5" rx="1"/><rect x="23" y="33" width="12" height="5" rx="1"/><rect x="11" y="42" width="9" height="5" rx="1"/><rect x="23" y="42" width="12" height="5" rx="1"/></g>
@@ -191,19 +209,7 @@
 <g class="il-s"><rect x="18" y="22" width="22" height="4" rx="1.5"/><rect x="18" y="30" width="16" height="4" rx="1.5"/><rect x="18" y="38" width="20" height="4" rx="1.5"/></g>
 <circle class="il-a" cx="52" cy="50" r="14"/><path d="M52 42v8l5 3" fill="none" stroke="#fff" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span class="mod-txt"><span class="eyebrow">Planillas</span><b>Historial</b><span>Exportaciones anteriores por empresa y periodo, con sus totales.</span></span><span class="mod-ir" aria-hidden="true">→</span></button>
       </section>
-      <div class="alertbox bad venc-alerta" id="dashAlertaVenc" role="alert" hidden></div>
       <section class="panel kpis" id="dashKpis"></section>
-      <section class="panel card" id="dashVenc">
-        <div class="card-head">
-          <div><h2>Próximos vencimientos</h2><p class="note" style="margin:2px 0 0" id="dashVencNote"></p></div>
-          <div class="sem-leyenda" aria-label="Semáforo"><span><i class="sem ok"></i>Más de 7 días</span><span><i class="sem warn"></i>4 a 7 días</span><span><i class="sem bad"></i>3 días o menos</span></div>
-        </div>
-        <div class="scroll"><table class="venc-tbl">
-          <thead><tr><th>Empresa</th><th class="num">Dígito</th><th>Vence</th><th>Plazo</th><th>Avance del mes</th><th></th></tr></thead>
-          <tbody id="dashVencTabla"></tbody>
-        </table></div>
-        <button class="linkbtn" type="button" id="dashVencMas" hidden></button>
-      </section>
       <div class="dash-grid">
         <section class="panel card">
           <div class="card-head">
@@ -234,6 +240,44 @@
           </section>
         </div>
       </div>
+          </div>
+    </section>
+
+    <!-- ---------- VENCIMIENTOS ---------- -->
+    <section class="section" id="sec-venc" hidden>
+      <header class="page-head">
+        <div>
+          <div class="eyebrow">Seguimiento</div>
+          <h1>Vencimientos</h1>
+          <div class="sub">Toda la cartera ordenada por fecha de vencimiento, con su estado y lo que falta</div>
+        </div>
+      </header>
+      <section class="panel card" id="dashVenc">
+        <div class="card-head">
+          <div><h2>Próximos vencimientos</h2><p class="note" style="margin:2px 0 0" id="dashVencNote"></p></div>
+          <div class="sem-leyenda" aria-label="Semáforo"><span><i class="sem ok"></i>Más de 7 días</span><span><i class="sem warn"></i>4 a 7 días</span><span><i class="sem bad"></i>3 días o menos</span></div>
+        </div>
+        <div class="scroll"><table class="venc-tbl tarjetas-movil">
+          <thead><tr><th>Empresa</th><th class="num">Dígito</th><th>Vence</th><th>Estado</th><th>Falta</th><th>IGV Justo</th><th></th></tr></thead>
+          <tbody id="dashVencTabla"></tbody>
+        </table></div>
+        <button class="linkbtn" type="button" id="dashVencMas" hidden></button>
+      </section>
+    </section>
+
+    <!-- ---------- INFORME DEL MES ---------- -->
+    <section class="section" id="sec-informe" hidden>
+      <header class="page-head">
+        <div>
+          <div class="eyebrow">Seguimiento</div>
+          <h1>Informe del mes</h1>
+          <div class="sub">Resumen de una página para el directorio: cómo le fue a la empresa y si está al día</div>
+        </div>
+        <div class="row"><button type="button" class="btn" id="infPdf">Descargar PDF</button></div>
+      </header>
+      <div class="alertbox" id="infV10" hidden>Para guardar las ventas, compras, pagos y el texto del informe ejecuta <span class="mono">supabase_actualizacion_v10.sql</span> en Supabase → SQL Editor.</div>
+      <article class="panel inf-pagina" id="infPagina"></article>
+      <p class="note">«Descargar PDF» abre la ventana de impresión: elige <b>Guardar como PDF</b>. Sale con el logo y el color de la empresa.</p>
     </section>
 
     <!-- ---------- EXPORTAR PLAME (funcionalidad del artefacto original) ---------- -->
@@ -437,13 +481,22 @@
             <span class="fname" id="sunatArchivo">Arrastra aquí la liquidación o el Registro de Ventas de CONCAR (.xlsx)</span>
           </label>
           <span class="note" id="sunatHojas"></span>
+          <div class="row" style="gap:8px"><button class="btn ghost sm" type="button" id="sunatQuitar" hidden>Quitar archivo</button></div>
         </div>
         <div>
           <div class="eyebrow">2 · Empresa y periodo</div>
           <label class="f">Empresa (emisora de las ventas)<select id="sunatEmpresa"></select></label>
           <label class="f">Periodo<input type="month" id="sunatPeriodo" class="in-mes"></label>
-          <p class="note" style="margin:0">Si cargas la liquidación en «Exportar PLAME», también aparece aquí automáticamente.</p>
+          <p class="note" style="margin:0">Si cargas la liquidación en «Liquidación y PLAME», también aparece aquí automáticamente.</p>
         </div>
+      </section>
+      <section class="panel card sire-box" id="sunatSireBox">
+        <div class="row" style="gap:10px;align-items:center">
+          <div class="eyebrow" style="margin:0">Cruce con el SIRE (opcional)</div>
+          <label class="drop drop-sm"><input type="file" id="sunatSireFile" accept=".csv,.txt,.xlsx,.xls,.zip"><span class="btn ghost sm">Subir propuesta del SIRE</span><span class="fname" id="sunatSireNombre">Propuesta del SIRE (RVIE) en CSV o Excel</span></label>
+          <button class="btn ghost sm" type="button" id="sunatSireQuitar" hidden>Quitar</button>
+        </div>
+        <div class="sire-res" id="sunatSireRes" hidden></div>
       </section>
       <section class="panel empty-state" id="sunatVacio">
         <svg class="ilu" viewBox="0 0 240 120" role="img" aria-label="Comprobantes validados con SUNAT">
@@ -550,7 +603,7 @@
       <div class="alertbox" id="notasV4" hidden>Para guardar comentarios ejecuta <span class="mono">supabase_actualizacion_v4.sql</span> en Supabase → SQL Editor. Las recomendaciones automáticas funcionan igual.</div>
       <div class="notas-grid">
         <section class="panel card">
-          <div class="card-head"><div><h2>Recomendaciones automáticas</h2><p class="note" style="margin:2px 0 0">Según la liquidación cargada en «Exportar PLAME» y la validación de ventas y compras de este periodo.</p></div></div>
+          <div class="card-head"><div><h2>Recomendaciones automáticas</h2><p class="note" style="margin:2px 0 0">Según la liquidación cargada en «Liquidación y PLAME» y la validación de ventas y compras de este periodo.</p></div></div>
           <div id="recLista" class="rec-lista"></div>
         </section>
         <div style="display:flex;flex-direction:column;gap:12px;min-width:0">
@@ -647,6 +700,14 @@
         <div class="row" style="gap:6px">
           <button class="btn ghost sm" type="button" id="rcLimpiar">Quitar archivos</button>
         </div>
+      </section>
+      <section class="panel card sire-box" id="rcSireBox">
+        <div class="row" style="gap:10px;align-items:center">
+          <div class="eyebrow" style="margin:0">Cruce con el SIRE (opcional)</div>
+          <label class="drop drop-sm"><input type="file" id="rcSireFile" accept=".csv,.txt,.xlsx,.xls,.zip"><span class="btn ghost sm">Subir propuesta del SIRE</span><span class="fname" id="rcSireNombre">Propuesta del SIRE (RCE) en CSV o Excel</span></label>
+          <button class="btn ghost sm" type="button" id="rcSireQuitar" hidden>Quitar</button>
+        </div>
+        <div class="sire-res" id="rcSireRes" hidden></div>
       </section>
       <details class="panel card rc-txtsol" id="rcTxtSol" hidden>
         <summary><b>TXT para la consulta masiva de SOL</b> <span class="note">· arma el archivo desde el Registro de Compras</span></summary>
@@ -782,10 +843,21 @@
             </div>
             <div class="row" id="cpeOrigenBox" hidden style="gap:8px;align-items:flex-end"><label class="f">Usar para los asientos<select id="cpeOrigen"><option value="archivos">Los comprobantes subidos aquí</option><option value="validacion">El registro de la validación</option></select></label></div>
             <p class="note" id="cpeEstado" style="margin:0"></p>
+            <div class="cpe-arch" id="cpeArchivosLista" hidden></div>
             <details class="cpe-omit" id="cpeOmitidos" hidden></details>
             <div class="cpe-mapeo" id="cpeMapeo" hidden></div>
           </div>
           <div id="concarPlanilla" hidden class="pl-box">
+            <div class="pl-liq">
+              <div class="eyebrow">Liquidación de impuestos del mes</div>
+              <div class="row" style="gap:10px;align-items:center">
+                <label class="drop drop-sm" id="plLiqDrop"><input type="file" id="plLiqFile" accept=".xlsx,.xlsm,.xls"><span class="btn sm">Elegir Excel</span><span class="fname" id="plLiqNombre">Liquidación de impuestos del mes (.xlsx)</span></label>
+                <span class="note" id="plLiqInfo"></span>
+                <button type="button" class="btn ghost sm" id="plLiqQuitar" hidden>Quitar archivo</button>
+              </div>
+              <p class="note" style="margin:0">Se sube aquí, aparte de «Liquidación y PLAME»: salen el registro de planilla y la provisión de beneficios sociales.</p>
+              <div class="alertbox warn" id="plLiqAviso" hidden></div>
+            </div>
             <nav class="tabs pl-sub" id="plSubTabs" role="tablist"><button role="tab" data-plsub="planilla" aria-selected="true">Registro de planilla</button><button role="tab" data-plsub="bbss" aria-selected="false">Provisión de beneficios sociales</button></nav>
             <details class="pl-trab" id="plTrabBox" hidden><summary id="plTrabSum">Centro de costo de cada trabajador</summary><div id="plTrab"></div></details>
           </div>
@@ -1048,6 +1120,41 @@
   </form>
 </dialog>
 
+<dialog id="dlgCump" aria-labelledby="dcTitulo">
+  <form method="dialog" id="formCump" novalidate>
+    <div class="modal-head"><h2 id="dcTitulo">Declaración y pago</h2><button type="button" class="x" data-close aria-label="Cerrar">×</button></div>
+    <div class="modal-body">
+      <h3 class="dc-h">PDT 621</h3>
+      <div class="form-grid">
+        <label class="field"><span>Estado</span><select id="dcEstado"><option value="pendiente">Pendiente</option><option value="declarado">Declarado</option></select></label>
+        <div class="field" id="dcFechaBox" hidden><div class="form-grid" style="gap:8px"><label class="field"><span>Fecha de presentación</span><input type="date" id="dcFecha"></label><label class="field"><span>N.° de orden</span><input type="text" id="dcOrden" maxlength="20" inputmode="numeric" autocomplete="off"></label></div></div>
+        <label class="field"><span>Ventas del mes (S/)</span><input type="text" id="dcVentas" inputmode="decimal" placeholder="Para el informe del mes"></label>
+        <label class="field"><span>Compras del mes (S/)</span><input type="text" id="dcCompras" inputmode="decimal" placeholder="Para el informe del mes"></label>
+      </div>
+      <h3 class="dc-h">Tributos y pago</h3>
+      <table class="dc-tbl"><thead><tr><th>Tributo</th><th>A pagar (S/)</th><th>Pagado (S/)</th></tr></thead><tbody>
+        <tr><td>IGV</td><td><input type="text" id="dc_igv_pagar" inputmode="decimal"></td><td><input type="text" id="dc_igv_pagado" inputmode="decimal"></td></tr>
+        <tr><td>Renta (pago a cuenta)</td><td><input type="text" id="dc_renta_pagar" inputmode="decimal"></td><td><input type="text" id="dc_renta_pagado" inputmode="decimal"></td></tr>
+        <tr><td>Planilla (EsSalud, ONP, renta de 5.ª…)</td><td><input type="text" id="dc_planilla_pagar" inputmode="decimal"></td><td><input type="text" id="dc_planilla_pagado" inputmode="decimal"></td></tr>
+      </tbody></table>
+      <div class="row" style="gap:12px;align-items:flex-end"><label class="field"><span>Fecha de pago</span><input type="date" id="dcFechaPago"></label><span class="note" id="dcTotales"></span></div>
+      <h3 class="dc-h">IGV Justo</h3>
+      <label class="check"><input type="checkbox" id="dcIgvJusto"><span>Se acogió a la prórroga del IGV en esta declaración</span></label>
+      <p class="note" id="dcIgvJustoNota" style="margin:0"></p>
+      <h3 class="dc-h">Para el informe y el estado</h3>
+      <div class="form-grid">
+        <label class="field"><span>Detracciones</span><select id="dcDetr"><option value="">Sin dato</option><option value="al_dia">Al día</option><option value="pendiente">Pendientes</option></select></label>
+        <label class="field"><span>Deudas con SUNAT</span><select id="dcDeuda"><option value="">Sin dato</option><option value="ninguna">Ninguna</option><option value="fraccionamiento">Fraccionamiento vigente</option><option value="deuda">Con deuda</option></select></label>
+      </div>
+      <label class="check"><input type="checkbox" id="dcSinPlame"><span>Este mes no tiene planilla (no hay PLAME que declarar)</span></label>
+      <label class="check"><input type="checkbox" id="dcEspera"><span>Esperando información del cliente</span></label>
+      <label class="field" id="dcEsperaNotaBox" hidden><span>¿Qué falta?</span><input type="text" id="dcEsperaNota" maxlength="120" placeholder="Ventas y compras de noviembre"></label>
+      <div class="alertbox bad" id="dcErr" hidden></div>
+    </div>
+    <div class="modal-foot"><button type="button" class="btn ghost" id="dcCancelar">Cancelar</button><button type="submit" class="btn" id="dcGuardar">Guardar</button></div>
+  </form>
+</dialog>
+
 <dialog id="dlgEmpresa" aria-labelledby="dlgEmpTitulo">
   <form method="dialog" id="formEmpresa" novalidate>
     <div class="modal-head"><h2 id="dlgEmpTitulo">Nueva empresa</h2><button type="button" class="x" data-close aria-label="Cerrar">×</button></div>
@@ -1083,6 +1190,7 @@
       <p class="note" style="margin:0">Deja ambas horas vacías si la jornada está por definir: se usará 8.5 / 5.5 hasta que la completes.</p>
       <label class="check"><input type="checkbox" id="feBase31"><span>Sueldos calculados a 31 días<small>La planilla usa 31 días laborados todos los meses; horas y días no laborados siguen el calendario real.</small></span></label>
       <label class="check"><input type="checkbox" id="feRegla"><span>Regla «sueldo bruto y vacaciones pagadas»<small>SUELDO BRUTO se declara como 0121 en lugar de SUELDO COMPUTABLE y VACACIONES PAGADAS como 0118.</small></span></label>
+      <label class="check"><input type="checkbox" id="feIgvJusto"><span>Se acoge al IGV Justo<small>Marca por defecto la casilla «IGV Justo» al registrar la declaración del mes; puedes desmarcarla cada mes.</small></span></label>
       <div class="alertbox" id="feAviso" hidden></div>
     </div>
     <div class="modal-foot">
