@@ -107,6 +107,8 @@
       <div class="nav-group" aria-hidden="true">Seguimiento</div>
       <button data-sec="venc"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/><path d="M12 14v3l2 1"/></svg>Vencimientos</button>
       <button data-sec="informe"><svg viewBox="0 0 24 24"><path d="M6 3h9l5 5v13H6z"/><path d="M15 3v5h5"/><path d="M9 17v-3m3 3v-6m3 6v-4"/></svg>Informe del mes</button>
+      <button data-sec="cal"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/><path d="M7 14h2m3 0h2m3 0h0M7 17h2m3 0h2"/></svg>Calendario</button>
+      <button data-sec="hon" hidden><svg viewBox="0 0 24 24"><rect x="3" y="6" width="18" height="13" rx="2"/><circle cx="12" cy="12.5" r="2.5"/><path d="M6 9.5h1m10 6h1"/></svg>Honorarios</button>
       <button data-sec="historial"><svg viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 3-6.7"/><path d="M3 4v5h5"/><path d="M12 7v5l3 2"/></svg>Historial</button>
       <button data-sec="notas"><svg viewBox="0 0 24 24"><path d="M9 18h6M10 21h4"/><path d="M12 3a6 6 0 0 0-3.5 10.9c.6.4 1 1.1 1 1.9V16h5v-.2c0-.8.4-1.5 1-1.9A6 6 0 0 0 12 3z"/></svg>Comentarios y sugerencias</button>
       <div class="nav-group" aria-hidden="true">Configuración</div>
@@ -156,20 +158,23 @@
       <section class="panel alertas" id="dashMant" hidden aria-label="Avisos de mantenimiento"></section>
       <div class="alertbox bad venc-alerta" id="dashAlertaVenc" role="alert" hidden></div>
       <div class="alertbox" id="inV10" hidden>Para registrar la declaración del PDT 621, los pagos y el IGV Justo ejecuta <span class="mono">supabase_actualizacion_v10.sql</span> en Supabase → SQL Editor. Mientras tanto, el estado se calcula con lo que ya está en la página.</div>
-      <section class="in-kpis" id="inKpis" aria-label="Resumen"></section>
+      <div class="alertbox" id="inV11" hidden>Para registrar el PDT 601, los demás tributos, los fraccionamientos y la ficha de cada empresa ejecuta <span class="mono">supabase_actualizacion_v11.sql</span> en Supabase → SQL Editor.</div>
+      <section class="in-kpis" id="inKpis" aria-label="Resumen: pulsa una tarjeta para filtrar"></section>
       <section class="panel card" id="inCump">
         <div class="card-head">
           <div><h2>Cumplimiento del periodo</h2><p class="note" style="margin:2px 0 0" id="inCumpNota"></p></div>
           <div class="row" style="gap:8px">
-            <label class="f">Mostrar<select id="inFiltro"><option value="todas">Todas las empresas</option><option value="declarar">Pendientes de declarar</option><option value="pagar">Pendientes de pago</option><option value="igvjusto">Con IGV Justo</option><option value="espera">Esperando al cliente</option></select></label>
-            <label class="f">Ordenar<select id="inOrden"><option value="vence">Por vencimiento</option><option value="monto">Por monto a pagar</option><option value="nombre">Por nombre</option></select></label>
+            <label class="f">Mostrar<select id="inFiltro"><option value="todas">Todas las empresas</option><option value="declarar">Pendientes de declarar</option><option value="urgentes">Vencen en 3 días o menos</option><option value="pagar">Pendientes de pago</option><option value="espera">Esperando al cliente</option><option value="inicio">Sin empezar</option><option value="fracc">Con cuota de fraccionamiento</option><option value="alertas">Con alertas</option><option value="igvjusto">Con IGV Justo</option><option value="cerradas">Cerradas</option></select></label>
+            <label class="f">Responsable<select id="inResp"><option value="todas">Todo el equipo</option></select></label>
+            <label class="f">Ordenar<select id="inOrden"><option value="vence">Por vencimiento (agrupado)</option><option value="estado">Por estado</option><option value="monto">Por monto por pagar</option><option value="nombre">Por nombre</option></select></label>
           </div>
         </div>
-        <div class="scroll"><table class="in-tbl tarjetas-movil">
-          <thead><tr><th>Empresa</th><th>Vence</th><th>PDT 621</th><th class="num">A pagar</th><th>Pago</th><th>IGV Justo</th><th>Estado y lo que falta</th><th></th></tr></thead>
+        <div class="in-carga" id="inCarga" hidden></div>
+        <div class="scroll"><table class="in-tbl in-tbl11 tarjetas-movil">
+          <thead><tr><th>Empresa</th><th>Avance <span class="th-pasos">Cliente · Ventas · Compras · Liquidación · PLAME · PDT 621 · Pago</span></th><th>Tributos del mes</th><th><span class="sr-only">Acción</span></th></tr></thead>
           <tbody id="inTabla"></tbody>
         </table></div>
-        <p class="note" style="margin:0">El punto de color identifica a la empresa; los colores de las etiquetas indican el estado: verde listo · ámbar atención · rojo pendiente o vencido · azul en proceso · gris sin empezar. Pulsa <b>Registrar</b> para anotar la declaración, el pago y el IGV Justo.</p>
+        <p class="note in-ley" style="margin:0"><span class="ley s-listo"></span>hecho <span class="ley s-curso"></span>en curso <span class="ley s-vencido"></span>vencido <span class="ley s-pendiente"></span>pendiente <span class="ley s-na"></span>no aplica · La franja izquierda indica el estado: verde cerrado, ámbar en proceso, rojo vencido o esperando más de 5 días. Clic en la fila para ver el detalle; clic en un paso para ir a esa sección.</p>
       </section>
       <div id="dashLegacy" hidden>
       <section class="panel hero" id="dashHero">
@@ -278,6 +283,33 @@
       <div class="alertbox" id="infV10" hidden>Para guardar las ventas, compras, pagos y el texto del informe ejecuta <span class="mono">supabase_actualizacion_v10.sql</span> en Supabase → SQL Editor.</div>
       <article class="panel inf-pagina" id="infPagina"></article>
       <p class="note">«Descargar PDF» abre la ventana de impresión: elige <b>Guardar como PDF</b>. Sale con el logo y el color de la empresa.</p>
+    </section>
+
+    <!-- ---------- CALENDARIO ---------- -->
+    <section class="section" id="sec-cal" hidden>
+      <header class="page-head slim">
+        <div><div class="eyebrow">Seguimiento</div><h1>Calendario de obligaciones</h1><div class="sub">Declaraciones mensuales, cuotas de fraccionamiento y obligaciones del año</div></div>
+        <div class="row" style="gap:6px"><button type="button" class="btn ghost sm" id="calPrev" aria-label="Año anterior">‹</button><b id="calAnioTxt" class="cal-anio"></b><button type="button" class="btn ghost sm" id="calNext" aria-label="Año siguiente">›</button></div>
+      </header>
+      <div class="alertbox" id="calV11" hidden>Para ver las cuotas de fraccionamiento y las obligaciones anuales ejecuta <span class="mono">supabase_actualizacion_v11.sql</span> en Supabase → SQL Editor.</div>
+      <div class="cal-grid" id="calGrid"></div>
+      <p class="note">Las obligaciones anuales se editan en Tablas SUNAT → Calendario anual. Pasa el cursor sobre «N empresas» para ver a cuáles aplica según su ficha. Los recordatorios de «cada mes» se muestran en el mes actual.</p>
+    </section>
+
+    <!-- ---------- HONORARIOS DEL ESTUDIO ---------- -->
+    <section class="section" id="sec-hon" hidden>
+      <header class="page-head slim">
+        <div><div class="eyebrow">Seguimiento · solo administradoras</div><h1 id="honTitulo">Honorarios del estudio</h1><div class="sub">Cuánto se cobra a cada cliente, el recibo por honorarios y si está pagado</div></div>
+        <div class="row"><button type="button" class="btn ghost" id="honCopiar">Copiar montos del mes anterior</button></div>
+      </header>
+      <div class="alertbox" id="honSinAcceso" hidden>Solo las administradoras ven los honorarios. Si eres administradora, ejecuta <span class="mono">supabase_actualizacion_v11.sql</span> en Supabase → SQL Editor.</div>
+      <div id="honCuerpo">
+        <section class="in-kpis" id="honKpis" aria-label="Resumen de honorarios"></section>
+        <section class="panel card">
+          <div class="scroll"><table class="hon-tbl tarjetas-movil"><thead><tr><th>Empresa</th><th>Monto (S/)</th><th>Recibo por honorarios</th><th>Emisión</th><th>Estado</th><th>Pagado el</th><th class="num">Debe</th><th></th></tr></thead><tbody id="honTabla"></tbody></table></div>
+          <p class="note" style="margin:0">El periodo es el de la barra de arriba. «Debe» cuenta los meses con recibo pendiente hasta este periodo.</p>
+        </section>
+      </div>
     </section>
 
     <!-- ---------- EXPORTAR PLAME (funcionalidad del artefacto original) ---------- -->
@@ -919,7 +951,17 @@
         <button role="tab" data-ref="codigos" aria-selected="false">Consulta integrada</button>
         <button role="tab" data-ref="tipos" aria-selected="false">Comprobantes y documentos</button>
         <button role="tab" data-ref="valores" aria-selected="false">Valores y tasas</button>
+        <button role="tab" data-ref="tributos" aria-selected="false">Tributos</button>
+        <button role="tab" data-ref="calendario" aria-selected="false">Calendario anual</button>
       </nav>
+      <div id="refTributos" class="ref-vista" hidden>
+        <section class="panel card"><div class="card-head"><div><h2>Catálogo de tributos</h2><p class="note" style="margin:2px 0 0">Las filas de «Declaración y pago» salen de aquí según el régimen y la ficha de cada empresa. Revisa los códigos con tu formulario de pago.</p></div></div>
+          <div id="refTributosTabla"></div></section>
+      </div>
+      <div id="refCalendario" class="ref-vista" hidden>
+        <section class="panel card"><div class="card-head"><div><h2>Calendario anual de obligaciones</h2><p class="note" style="margin:2px 0 0">Gratificaciones, CTS, declaración anual, ITAN y otros recordatorios. «Cada mes» aparece en todos los meses del calendario.</p></div></div>
+          <div id="refCalendarioTabla"></div></section>
+      </div>
       <div id="refCronograma" class="ref-vista">
         <section class="panel card">
           <div class="card-head">
@@ -1120,38 +1162,93 @@
   </form>
 </dialog>
 
-<dialog id="dlgCump" aria-labelledby="dcTitulo">
+<dialog id="dlgCump" class="dlg-ancho" aria-labelledby="dcTitulo">
   <form method="dialog" id="formCump" novalidate>
-    <div class="modal-head"><h2 id="dcTitulo">Declaración y pago</h2><button type="button" class="x" data-close aria-label="Cerrar">×</button></div>
+    <div class="modal-head"><div><h2 id="dcTitulo">Declaración y pago</h2><p class="note" id="dcSub" style="margin:2px 0 0"></p></div><button type="button" class="x" data-close aria-label="Cerrar">×</button></div>
     <div class="modal-body">
-      <h3 class="dc-h">PDT 621</h3>
-      <div class="form-grid">
-        <label class="field"><span>Estado</span><select id="dcEstado"><option value="pendiente">Pendiente</option><option value="declarado">Declarado</option></select></label>
-        <div class="field" id="dcFechaBox" hidden><div class="form-grid" style="gap:8px"><label class="field"><span>Fecha de presentación</span><input type="date" id="dcFecha"></label><label class="field"><span>N.° de orden</span><input type="text" id="dcOrden" maxlength="20" inputmode="numeric" autocomplete="off"></label></div></div>
-        <label class="field"><span>Ventas del mes (S/)</span><input type="text" id="dcVentas" inputmode="decimal" placeholder="Para el informe del mes"></label>
-        <label class="field"><span>Compras del mes (S/)</span><input type="text" id="dcCompras" inputmode="decimal" placeholder="Para el informe del mes"></label>
-      </div>
-      <h3 class="dc-h">Tributos y pago</h3>
-      <table class="dc-tbl"><thead><tr><th>Tributo</th><th>A pagar (S/)</th><th>Pagado (S/)</th></tr></thead><tbody>
-        <tr><td>IGV</td><td><input type="text" id="dc_igv_pagar" inputmode="decimal"></td><td><input type="text" id="dc_igv_pagado" inputmode="decimal"></td></tr>
-        <tr><td>Renta (pago a cuenta)</td><td><input type="text" id="dc_renta_pagar" inputmode="decimal"></td><td><input type="text" id="dc_renta_pagado" inputmode="decimal"></td></tr>
-        <tr><td>Planilla (EsSalud, ONP, renta de 5.ª…)</td><td><input type="text" id="dc_planilla_pagar" inputmode="decimal"></td><td><input type="text" id="dc_planilla_pagado" inputmode="decimal"></td></tr>
-      </tbody></table>
-      <div class="row" style="gap:12px;align-items:flex-end"><label class="field"><span>Fecha de pago</span><input type="date" id="dcFechaPago"></label><span class="note" id="dcTotales"></span></div>
-      <h3 class="dc-h">IGV Justo</h3>
-      <label class="check"><input type="checkbox" id="dcIgvJusto"><span>Se acogió a la prórroga del IGV en esta declaración</span></label>
-      <p class="note" id="dcIgvJustoNota" style="margin:0"></p>
-      <h3 class="dc-h">Para el informe y el estado</h3>
-      <div class="form-grid">
-        <label class="field"><span>Detracciones</span><select id="dcDetr"><option value="">Sin dato</option><option value="al_dia">Al día</option><option value="pendiente">Pendientes</option></select></label>
-        <label class="field"><span>Deudas con SUNAT</span><select id="dcDeuda"><option value="">Sin dato</option><option value="ninguna">Ninguna</option><option value="fraccionamiento">Fraccionamiento vigente</option><option value="deuda">Con deuda</option></select></label>
-      </div>
-      <label class="check"><input type="checkbox" id="dcSinPlame"><span>Este mes no tiene planilla (no hay PLAME que declarar)</span></label>
-      <label class="check"><input type="checkbox" id="dcEspera"><span>Esperando información del cliente</span></label>
-      <label class="field" id="dcEsperaNotaBox" hidden><span>¿Qué falta?</span><input type="text" id="dcEsperaNota" maxlength="120" placeholder="Ventas y compras de noviembre"></label>
+      <section class="dc-sec">
+        <div class="dc-sec-h"><h3>PDT 621 · IGV y renta</h3><span class="note" id="dcSum621"></span></div>
+        <div class="dc-pdt">
+          <label class="field"><span>Estado</span><select id="dcEstado"><option value="pendiente">Pendiente</option><option value="declarado">Declarado</option></select></label>
+          <div class="dc-fb" id="dcFechaBox" hidden><label class="field"><span>Fecha de presentación</span><input type="date" id="dcFecha"></label><label class="field"><span>N.° de orden</span><input type="text" id="dcOrden" maxlength="20" inputmode="numeric" autocomplete="off"></label></div>
+          <div class="field"><span>Constancia de presentación</span><span id="dcConstPdt"></span></div>
+        </div>
+        <div class="scroll"><table class="dc-trib"><thead><tr><th>Tributo</th><th>A pagar (S/)</th><th>Pagado (S/)</th><th>Fecha de pago</th><th>Forma de pago</th><th>Constancia</th><th><span class="sr-only">Quitar</span></th></tr></thead><tbody id="dcT621"></tbody></table></div>
+        <label class="check"><input type="checkbox" id="dcIgvJusto"><span>Se acogió al IGV Justo (prórroga del IGV) en esta declaración</span></label>
+        <p class="note" id="dcIgvJustoNota" style="margin:0"></p>
+      </section>
+      <section class="dc-sec">
+        <div class="dc-sec-h"><h3>PDT 601 · PLAME</h3><span class="note" id="dcSum601"></span></div>
+        <div class="dc-pdt">
+          <label class="field"><span>Estado</span><select id="dc601Estado"><option value="pendiente">Pendiente</option><option value="declarado">Declarado</option><option value="no_aplica">No aplica este mes</option></select></label>
+          <div class="dc-fb" id="dc601FechaBox" hidden><label class="field"><span>Fecha de presentación</span><input type="date" id="dc601Fecha"></label><label class="field"><span>N.° de orden</span><input type="text" id="dc601Orden" maxlength="20" inputmode="numeric" autocomplete="off"></label></div>
+          <div class="field"><span>Constancia de presentación</span><span id="dcConst601"></span></div>
+          <button type="button" class="btn ghost sm" id="dc601Traer">Traer montos de la liquidación</button>
+        </div>
+        <div class="scroll" id="dc601Tabla"><table class="dc-trib"><thead><tr><th>Tributo</th><th>A pagar (S/)</th><th>Pagado (S/)</th><th>Fecha de pago</th><th>Forma de pago</th><th>Constancia</th><th><span class="sr-only">Quitar</span></th></tr></thead><tbody id="dcT601"></tbody></table></div>
+        <p class="note" id="dc601Na" hidden style="margin:0">Este mes no hay PLAME que declarar (la empresa no tiene trabajadores o no hubo planilla).</p>
+      </section>
+      <section class="dc-sec">
+        <div class="dc-sec-h"><h3>Otros tributos y obligaciones</h3><span class="note" id="dcSumOtros"></span></div>
+        <div class="row" style="gap:8px;align-items:flex-end;flex-wrap:wrap">
+          <label class="field"><span>Tipo</span><select id="dcOtroTipo"></select></label>
+          <button type="button" class="btn ghost sm" id="dcOtroAgregar">+ Agregar</button>
+          <button type="button" class="btn ghost sm" id="dcFraccNuevo">Registrar fraccionamiento</button>
+        </div>
+        <div class="scroll"><table class="dc-trib"><thead><tr><th>Tributo</th><th>A pagar (S/)</th><th>Pagado (S/)</th><th>Fecha de pago</th><th>Forma de pago</th><th>Constancia</th><th><span class="sr-only">Quitar</span></th></tr></thead><tbody id="dcTotros"></tbody></table></div>
+      </section>
+      <div class="dc-total" id="dcTotales" aria-live="polite"></div>
+      <section class="dc-sec">
+        <div class="dc-sec-h"><h3>Para el informe, las alertas y el estado</h3></div>
+        <div class="form-grid">
+          <label class="field"><span>Ventas del mes (S/)</span><input type="text" id="dcVentas" inputmode="decimal" placeholder="Para el informe y los topes del régimen"></label>
+          <label class="field"><span>Compras del mes (S/)</span><input type="text" id="dcCompras" inputmode="decimal" placeholder="Para el informe del mes"></label>
+          <label class="field"><span>Saldo a favor de IGV (S/)</span><input type="text" id="dcSaldoIgv" inputmode="decimal" placeholder="Si quedó saldo a favor"></label>
+          <label class="field"><span>Saldo en la cuenta de detracciones (S/)</span><input type="text" id="dcSaldoDetr" inputmode="decimal" placeholder="Banco de la Nación"></label>
+          <label class="field"><span>Detracciones</span><select id="dcDetr"><option value="">Sin dato</option><option value="al_dia">Al día</option><option value="pendiente">Pendientes</option></select></label>
+          <label class="field"><span>Deudas con SUNAT</span><select id="dcDeuda"><option value="">Sin dato</option><option value="ninguna">Ninguna</option><option value="fraccionamiento">Fraccionamiento vigente</option><option value="deuda">Con deuda</option></select></label>
+        </div>
+        <label class="check"><input type="checkbox" id="dcEspera"><span>Esperando información del cliente</span></label>
+        <label class="field" id="dcEsperaNotaBox" hidden><span>¿Qué falta?</span><input type="text" id="dcEsperaNota" maxlength="120" placeholder="Ventas y compras de noviembre"></label>
+      </section>
       <div class="alertbox bad" id="dcErr" hidden></div>
     </div>
     <div class="modal-foot"><button type="button" class="btn ghost" id="dcCancelar">Cancelar</button><button type="submit" class="btn" id="dcGuardar">Guardar</button></div>
+  </form>
+</dialog>
+
+<dialog id="dlgPedido" aria-labelledby="pdTitulo">
+  <form method="dialog" id="formPedido" novalidate>
+    <div class="modal-head"><h2 id="pdTitulo">Pedir información</h2><button type="button" class="x" data-close aria-label="Cerrar">×</button></div>
+    <div class="modal-body">
+      <p style="margin:0">Para: <span id="pdPara"></span></p>
+      <label class="field"><span>Mensaje (puedes cambiarlo)</span><textarea id="pdTexto" rows="11" maxlength="2000"></textarea></label>
+      <p class="note" style="margin:0">Al copiar o abrir el mensaje, la empresa queda «Esperando al cliente» con la fecha del pedido. Cuando llegue la información, pulsa «Recibí la información» en el detalle de la empresa.</p>
+      <div class="alertbox bad" id="pdErr" hidden></div>
+    </div>
+    <div class="modal-foot"><button type="button" class="btn ghost" id="pdCancelar">Cancelar</button><button type="button" class="btn ghost" id="pdMarcar">Solo marcar como pedido</button><button type="button" class="btn ghost" id="pdCopiar">Copiar mensaje</button><button type="button" class="btn ghost" id="pdWsp">Abrir WhatsApp</button><button type="button" class="btn" id="pdCorreo">Abrir correo</button></div>
+  </form>
+</dialog>
+
+<dialog id="dlgFracc" aria-labelledby="frTitulo">
+  <form method="dialog" id="formFracc" novalidate>
+    <div class="modal-head"><h2 id="frTitulo">Registrar fraccionamiento</h2><button type="button" class="x" data-close aria-label="Cerrar">×</button></div>
+    <div class="modal-body">
+      <div class="form-grid">
+        <label class="field"><span>Tipo</span><select id="frTipo"><option value="art36">Art. 36 del Código Tributario</option><option value="otro">Otro</option></select></label>
+        <label class="field"><span>N.° de resolución</span><input type="text" id="frRes" maxlength="60" autocomplete="off"></label>
+        <label class="field"><span>Deuda total (S/)</span><input type="text" id="frDeuda" inputmode="decimal" placeholder="Opcional"></label>
+        <label class="field"><span>N.° de cuotas</span><input type="number" id="frCuotas" min="1" max="120" step="1"></label>
+        <label class="field"><span>Cuota mensual (S/)</span><input type="text" id="frMonto" inputmode="decimal"></label>
+        <label class="field"><span>Mes de la primera cuota</span><input type="month" id="frPrimera"></label>
+        <label class="field"><span>Cuotas ya pagadas antes de registrarlo</span><input type="number" id="frPagadas" min="0" max="120" step="1" value="0"></label>
+        <label class="field"><span>Estado</span><select id="frEstado"><option value="vigente">Vigente</option><option value="cancelado">Cancelado</option><option value="perdido">Perdido</option></select></label>
+        <label class="field full"><span>Nota</span><input type="text" id="frNota" maxlength="200" autocomplete="off"></label>
+      </div>
+      <p class="note" style="margin:0">Cada cuota vence el último día hábil de su mes (sin contar feriados) y aparece sola en «Declaración y pago» del periodo anterior. Si quedan cuotas vencidas sin pagar, la empresa muestra una alerta.</p>
+      <div class="alertbox bad" id="frErr" hidden></div>
+    </div>
+    <div class="modal-foot"><button type="button" class="btn ghost danger" id="frQuitar" hidden>Quitar</button><button type="button" class="btn ghost" id="frCancelar">Cancelar</button><button type="submit" class="btn">Guardar</button></div>
   </form>
 </dialog>
 
@@ -1191,6 +1288,21 @@
       <label class="check"><input type="checkbox" id="feBase31"><span>Sueldos calculados a 31 días<small>La planilla usa 31 días laborados todos los meses; horas y días no laborados siguen el calendario real.</small></span></label>
       <label class="check"><input type="checkbox" id="feRegla"><span>Regla «sueldo bruto y vacaciones pagadas»<small>SUELDO BRUTO se declara como 0121 en lugar de SUELDO COMPUTABLE y VACACIONES PAGADAS como 0118.</small></span></label>
       <label class="check"><input type="checkbox" id="feIgvJusto"><span>Se acoge al IGV Justo<small>Marca por defecto la casilla «IGV Justo» al registrar la declaración del mes; puedes desmarcarla cada mes.</small></span></label>
+      <fieldset class="fe-ficha" id="feFicha" hidden><legend>Ficha para el estudio</legend>
+        <div class="form-grid">
+          <label class="field"><span>Régimen tributario</span><select id="feRegimen"><option value="">Sin definir</option><option value="general">Régimen General</option><option value="mype">MYPE Tributario</option><option value="rer">Régimen Especial (RER)</option><option value="nrus">Nuevo RUS</option></select></label>
+          <label class="field"><span>Responsable en el estudio</span><input type="email" id="feResp" list="feRespLista" maxlength="120" placeholder="nombre@correo.com" autocomplete="off"><datalist id="feRespLista"></datalist></label>
+          <label class="field"><span>Contacto del cliente</span><input type="text" id="feCNombre" maxlength="120" placeholder="Nombre de la persona" autocomplete="off"></label>
+          <label class="field"><span>Correo del contacto</span><input type="email" id="feCCorreo" maxlength="120" placeholder="contabilidad@cliente.com" autocomplete="off"></label>
+          <label class="field"><span>Teléfono o WhatsApp</span><input type="tel" id="feCTel" maxlength="30" placeholder="987654321" autocomplete="off"></label>
+        </div>
+        <div class="fe-checks">
+          <label class="check"><input type="checkbox" id="feConTrab"><span>Tiene trabajadores en planilla<small>Si no, la liquidación, el PLAME y el PDT 601 salen como «no aplica».</small></span></label>
+          <label class="check"><input type="checkbox" id="feAgRet"><span>Agente de retención del IGV</span></label>
+          <label class="check"><input type="checkbox" id="feAgPer"><span>Agente de percepción del IGV</span></label>
+          <label class="check"><input type="checkbox" id="feRemype"><span>Acreditada en el REMYPE</span></label>
+        </div>
+      </fieldset>
       <div class="alertbox" id="feAviso" hidden></div>
     </div>
     <div class="modal-foot">
